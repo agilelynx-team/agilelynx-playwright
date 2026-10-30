@@ -224,6 +224,35 @@ test('kernel major mismatch error', async () => {
   expect(starts()).toHaveLength(0);
 });
 
+test('failure of the cdpReady retry still stops the profile', async () => {
+  fake.respond('POST', '/profiles/:id/start', 500, { error: { code: 'internal', message: '启动失败' } }, { times: 1 });
+  fake.respond('POST', '/profiles/:id/start', 200,
+    { cdpReady: false, kernelBuild: 5, chromiumVersion: '152.0.7977.140', warnings: [] }, { times: 1 });
+  const run = await runChild('basic', writeSpec({ ...baseSpec(), profiles: ['qa-a'] }), 1);
+  expect(run.code).toBe(1);
+  expect(run.out).toContain('启动失败');
+  const lifecycle = fake.requests
+    .filter((r) => r.method === 'POST' && /^\/profiles\/[^/]+\/(start|stop)$/.test(r.path))
+    .map((r) => r.path.split('/')[3]);
+  // start (not ready) -> stop -> start (fails) -> stop, before the next worker tries again.
+  expect(lifecycle.slice(0, 4)).toEqual(['start', 'stop', 'start', 'stop']);
+});
+
+test('native use.trace wins and the warning says so', async () => {
+  const warning = '检测到 use.trace：由 Playwright 原生 tracing 记录，agilelynx.trace 不生效';
+  const run = await runChild('native-trace', writeSpec(baseSpec()), 2);
+  expect(run.code, run.out).toBe(0);
+  expect(run.out).toContain(warning);
+  expect(run.out).not.toContain('无法开始 tracing');
+  const traces = run.results.flatMap((r) => r.attachments.filter((a) => a.name === 'trace'));
+  expect(traces).toHaveLength(run.results.length);
+
+  fake.clearRequests();
+  const plain = await runChild('basic', writeSpec(baseSpec()), 2);
+  expect(plain.code, plain.out).toBe(0);
+  expect(plain.out).not.toContain('use.trace');
+});
+
 test('cdpReady false triggers stop+start once', async () => {
   fake.respond('POST', '/profiles/:id/start', 200,
     { cdpReady: false, kernelBuild: 5, chromiumVersion: '152.0.7977.140', warnings: [] }, { times: 1 });
@@ -256,4 +285,10 @@ test('failure prints show-trace path', async () => {
   expect(names).toEqual(expect.arrayContaining(['trace', 'screenshot', 'agilelynx-meta']));
   const shot = r.attachments.find((a) => a.name === 'screenshot')!;
   expect(existsSync(shot.path!)).toBe(true);
+
+  // A lost connection must not replace the test's own failure with a tracing error.
+  const lost = run.results.find((x) => x.title === 'connection lost during a failing test')!;
+  expect(lost.status).toBe('failed');
+  expect(lost.errors.join('\n')).toContain('real failure');
+  expect(lost.errors.join('\n')).not.toMatch(/tracing/i);
 });

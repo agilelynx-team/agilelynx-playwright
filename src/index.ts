@@ -1,6 +1,5 @@
 import { test as base, expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { AgilelynxError } from './errors.js';
 import { wrapGotoWithBaseUrl } from './layers.js';
 import { resetCounters, type MetaBody } from './meta.js';
@@ -36,10 +35,12 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
 
   agilelynxSession: [
     async ({ agilelynx }, use, workerInfo) => {
+      // Ruling R8: Playwright's own use.trace records this context too and starts first, so it wins.
       const userTrace = (workerInfo.project.use as { trace?: unknown }).trace;
-      if (userTrace !== undefined && !traceWarned) {
+      const nativeMode = typeof userTrace === 'string' ? userTrace : (userTrace as { mode?: string } | undefined)?.mode;
+      if (nativeMode !== undefined && nativeMode !== 'off' && !traceWarned) {
         traceWarned = true;
-        warn('已由 agilelynx.trace 接管 tracing');
+        warn('检测到 use.trace：由 Playwright 原生 tracing 记录，agilelynx.trace 不生效');
       }
       const configFile = workerInfo.config.configFile;
       const configDir = configFile ? dirname(configFile) : process.cwd();
@@ -91,14 +92,18 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
       await use(context);
     } finally {
       if (tracing) {
-        if (mode === 'on' || failed(testInfo)) {
-          await mkdir(testInfo.outputDir, { recursive: true });
-          const path = join(testInfo.outputDir, 'trace.zip');
-          await context.tracing.stop({ path });
-          await testInfo.attach('trace', { path, contentType: 'application/zip' });
-          if (failed(testInfo)) console.log(`[agilelynx] trace: npx playwright show-trace ${path}`);
-        } else {
-          await context.tracing.stop();
+        // The context may be gone (e.g. lost connection); never let that mask the test's own result.
+        try {
+          if (mode === 'on' || failed(testInfo)) {
+            const path = testInfo.outputPath('trace.zip');
+            await context.tracing.stop({ path });
+            await testInfo.attach('trace', { path, contentType: 'application/zip' });
+            if (failed(testInfo)) console.log(`[agilelynx] trace: npx playwright show-trace ${path}`);
+          } else {
+            await context.tracing.stop();
+          }
+        } catch (e) {
+          warn(`无法保存 tracing：${e instanceof Error ? e.message : String(e)}`);
         }
       }
     }

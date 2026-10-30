@@ -8,3 +8,9 @@ test('failing test keeps a trace', async ({ page }) => {
 test('browser fixture is not available', async ({ browser }) => {
   expect(browser).toBeUndefined();
 });
+
+test('connection lost during a failing test', async ({ page, agilelynxSession }) => {
+  await page.setContent('<title>lost</title>');
+  await agilelynxSession.browser.close();
+  expect('real failure').toBe('reported');
+});

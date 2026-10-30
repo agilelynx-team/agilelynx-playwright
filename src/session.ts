@@ -94,10 +94,6 @@ export async function openWorkerSession(
   const body: StartBody = { headless: opts.headless ?? false, runtime };
 
   let started = await startProfile(client, profile.id, body, spec);
-  if (!started.cdpReady) {
-    await client.stop(profile.id);
-    started = await startProfile(client, profile.id, body, spec);
-  }
 
   const stop = async (): Promise<void> => {
     try {
@@ -117,7 +113,12 @@ export async function openWorkerSession(
     await stop();
   };
 
+  // From here on the profile may be running: every failure goes through close().
   try {
+    if (!started.cdpReady) {
+      await client.stop(profile.id);
+      started = await startProfile(client, profile.id, body, spec);
+    }
     if (!started.cdpReady || !started.cdpEndpoint) {
       throw new AgilelynxError('internal', `Profile「${profileName}」启动后 CDP 仍未就绪（已重试一次）`, hintFor('internal'));
     }
