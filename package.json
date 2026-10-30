@@ -1,0 +1,45 @@
+{
+  "name": "@agilelynx/playwright",
+  "version": "0.0.0",
+  "description": "Playwright fixtures, reporter and CLI for the Agilelynx desktop app local API",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./reporter": {
+      "types": "./dist/reporter.d.ts",
+      "default": "./dist/reporter.js"
+    },
+    "./env-spec.schema.json": "./schema/env-spec.schema.json"
+  },
+  "bin": {
+    "agilelynx": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "schema"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "test:e2e": "playwright test --pass-with-no-tests",
+    "lint:words": "node scripts/check-banned-words.mjs"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.64.0 <2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^3.0.0"
+  }
+}
