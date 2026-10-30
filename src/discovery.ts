@@ -1,0 +1,42 @@
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { AgilelynxError, hintFor } from './errors.js';
+
+const APP_ID = 'dev.agilelynx.desktop';
+
+/** App data directory: option > env AGILELYNX_APP_DATA_DIR > per-platform default. */
+export function resolveAppDataDir(opt?: string): string {
+  if (opt) return opt;
+  const env = process.env['AGILELYNX_APP_DATA_DIR'];
+  if (env) return env;
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', APP_ID);
+  if (process.platform === 'win32') {
+    const appdata = process.env['APPDATA'];
+    if (appdata) return join(appdata, APP_ID);
+  }
+  throw new AgilelynxError(
+    'unsupported_platform',
+    `当前平台（${process.platform}）没有默认的应用数据目录`,
+    hintFor('unsupported_platform'),
+  );
+}
+
+const notRunning = (why: string): AgilelynxError =>
+  new AgilelynxError('app_not_running', `未找到运行中的 Agilelynx 应用（${why}）`, hintFor('app_not_running'));
+
+/** Read api_port / api_token; any missing or invalid file -> app_not_running. */
+export async function readDiscovery(dir: string): Promise<{ port: number; token: string }> {
+  let portText: string;
+  let token: string;
+  try {
+    portText = (await readFile(join(dir, 'api_port'), 'utf8')).trim();
+    token = (await readFile(join(dir, 'api_token'), 'utf8')).trim();
+  } catch {
+    throw notRunning('发现文件不存在');
+  }
+  const port = Number(portText);
+  if (!/^\d+$/.test(portText) || port < 1 || port > 65535) throw notRunning('api_port 无效');
+  if (token.length === 0) throw notRunning('api_token 为空');
+  return { port, token };
+}

@@ -20,3 +20,85 @@ export class AgilelynxError extends Error {
     if (extra?.details !== undefined) this.details = extra.details;
   }
 }
+
+export interface HintExtra {
+  retryAfter?: number | undefined;
+  minKernelBuild?: number | undefined;
+  kernelMajor?: number | undefined;
+}
+
+const DEFAULT_HINT = '详情见应用日志';
+
+/** Next-step hint for an error code (and `reason` for ticket_unavailable). */
+export function hintFor(code: string, reason?: string, extra: HintExtra = {}): string {
+  switch (code) {
+    case 'app_not_running':
+      return "打开 Agilelynx 应用；或设 fallback: 'playwright'";
+    case 'unauthorized':
+      return '应用已重启？重跑测试';
+    case 'app_too_old':
+      return '更新 Agilelynx 应用';
+    case 'env_spec_invalid':
+      return '检查 Env Spec 文件内容，参考 schema/env-spec.schema.json';
+    case 'profile_not_found':
+    case 'profile_kernel_mismatch':
+      return '在应用里新建或修改 Profile';
+    case 'kernel_missing':
+      return extra.kernelMajor === undefined
+        ? '在应用内核页下载所需的浏览器内核'
+        : `在应用内核页下载浏览器内核 M${extra.kernelMajor}`;
+    case 'profile_busy':
+      return '关掉该 Profile 的手工窗口';
+    case 'baseline_missing':
+      return '运行 npx agilelynx baseline save --env … --profile …';
+    case 'unsupported_platform':
+      return '设置环境变量 AGILELYNX_APP_DATA_DIR 或选项 appDataDir 指向应用数据目录';
+    case 'ticket_unavailable':
+      switch (reason) {
+        case 'registration_required':
+          return '打开 Agilelynx 应用的账号页注册以继续';
+        case 'unauthorized':
+          return '打开 Agilelynx 应用的账号页重新登录';
+        case 'payment_required':
+          return '账号设备数已满：在应用账号页移除一台设备';
+        case 'rate_limited':
+        case 'service_unavailable':
+          return extra.retryAfter === undefined ? '稍后重试' : `${extra.retryAfter} 秒后重试`;
+        case 'generation_retired':
+          return extra.minKernelBuild === undefined
+            ? '在应用内核页升级到最新构建'
+            : `在应用内核页升级到构建 ${extra.minKernelBuild} 或更新`;
+        case 'ticket_file_expired':
+          return '向管理员索取新票文件并在应用账号页导入';
+        default:
+          return DEFAULT_HINT;
+      }
+    default:
+      return DEFAULT_HINT;
+  }
+}
+
+/** Build an AgilelynxError from a parsed local-API error body; branches on code only. */
+export function errorFromBody(body: unknown, httpStatus: number): AgilelynxError {
+  const e = (body as { error?: Record<string, unknown> } | null)?.error;
+  if (e === null || typeof e !== 'object' || typeof e['code'] !== 'string') {
+    return new AgilelynxError('internal', `应用返回了无法解析的响应（HTTP ${httpStatus}）`, hintFor('internal'));
+  }
+  const num = (k: string): number | undefined => (typeof e[k] === 'number' ? (e[k] as number) : undefined);
+  const code = e['code'] as string;
+  const reason = typeof e['reason'] === 'string' ? e['reason'] : undefined;
+  const message = typeof e['message'] === 'string' ? e['message'] : code;
+  const retryAfter = num('retryAfter');
+  const minKernelBuild = num('minKernelBuild');
+  const deviceLimit = num('deviceLimit');
+  const devicesBound = num('devicesBound');
+  const details: Record<string, number> = {};
+  if (minKernelBuild !== undefined) details['minKernelBuild'] = minKernelBuild;
+  if (deviceLimit !== undefined) details['deviceLimit'] = deviceLimit;
+  if (devicesBound !== undefined) details['devicesBound'] = devicesBound;
+  return new AgilelynxError(code, message, hintFor(code, reason, { retryAfter, minKernelBuild }), {
+    ...(reason !== undefined ? { reason } : {}),
+    ...(retryAfter !== undefined ? { retryAfter } : {}),
+    ...(Object.keys(details).length > 0 ? { details } : {}),
+  });
+}
