@@ -561,5 +561,27 @@
     "ok": false,
     "errorKey": null,
     "errorKind": "type"
+  },
+  {
+    "name": "kernelMajor integer-valued float",
+    "input": "{\"version\":1,\"name\":\"e\",\"kernelMajor\":130.0,\"profiles\":[\"a\"]}",
+    "ok": true
+  },
+  {
+    "name": "version integer-valued float",
+    "input": "{\"version\":1.0,\"name\":\"e\",\"kernelMajor\":130,\"profiles\":[\"a\"]}",
+    "ok": true
+  },
+  {
+    "name": "viewport integer-valued float",
+    "input": "{\"version\":1,\"name\":\"e\",\"kernelMajor\":130,\"profiles\":[\"a\"],\"viewport\":{\"width\":1280.0,\"height\":720}}",
+    "ok": true
+  },
+  {
+    "name": "kernelMajor fractional",
+    "input": "{\"version\":1,\"name\":\"e\",\"kernelMajor\":130.5,\"profiles\":[\"a\"]}",
+    "ok": false,
+    "errorKey": "kernelMajor",
+    "errorKind": "type"
   }
 ]

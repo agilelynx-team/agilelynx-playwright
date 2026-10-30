@@ -119,5 +119,5 @@
       }
     }
   },
-  "$comment": "Vectors (tests/fixtures/env-spec-vectors.json): each failing vector has exactly one fault; kinds are deterministic. Non-integer (string, float) or wrong-shape value = type; integer out of range or bad format = range; unknown key (top-level or nested) = unknown with errorKey = the top-level key (the parent key for nested)."
+  "$comment": "Vectors (tests/fixtures/env-spec-vectors.json): each failing vector has exactly one fault; kinds are deterministic. Integer-valued numbers (130.0, 1.0) are integers, as JSON Schema `integer` defines; non-integer (string, fractional number such as 130.5) or wrong-shape value = type; integer out of range or bad format = range; unknown key (top-level or nested) = unknown with errorKey = the top-level key (the parent key for nested)."
 }

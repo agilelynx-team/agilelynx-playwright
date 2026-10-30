@@ -38,7 +38,7 @@ function attempt(input: unknown): AgilelynxError | null {
 }
 
 describe('vectors match validator', () => {
-  it('has 37 vectors', () => expect(vectors).toHaveLength(37));
+  it('has 41 vectors', () => expect(vectors).toHaveLength(41));
   for (const v of vectors) {
     it(v.name, () => {
       const err = attempt(v.input);
