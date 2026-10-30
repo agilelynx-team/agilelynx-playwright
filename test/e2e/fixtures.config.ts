@@ -17,6 +17,11 @@ export default defineConfig<AgilelynxOptions>({
     { name: 'crash', testDir: './projects/crash' },
     { name: 'failing', testDir: './projects/failing' },
     // Same specs as basic, with Playwright's own tracing on (ruling R8: native tracing wins).
+    {
+      name: 'fallback',
+      testDir: './projects/fallback',
+      use: { agilelynx: { envSpec: './not-used.env.json', headless: true, fallback: 'playwright' } },
+    },
     { name: 'native-trace', testDir: './projects/basic', fullyParallel: true, use: { trace: 'on' } },
   ],
 });

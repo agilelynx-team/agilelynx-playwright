@@ -28,6 +28,38 @@ function warnHint(e: unknown): void {
 
 const failed = (testInfo: TestInfo): boolean => testInfo.status !== testInfo.expectedStatus;
 
+/** Start agilelynx tracing on `context`; the returned function stops it and attaches the trace as needed. */
+async function startTracing(
+  context: BrowserContext,
+  mode: 'retain-on-failure' | 'on' | 'off',
+  testInfo: TestInfo,
+): Promise<() => Promise<void>> {
+  if (mode === 'off') return async () => {};
+  try {
+    await context.tracing.start({ screenshots: true, snapshots: true, sources: true, title: testInfo.title });
+  } catch (e) {
+    // Playwright's own use.trace recorder may already trace this context; leave it to that one.
+    const msg = e instanceof Error ? e.message : String(e);
+    if (!/already started/i.test(msg)) warn(`无法开始 tracing：${msg}`);
+    return async () => {};
+  }
+  return async () => {
+    // The context may be gone (e.g. lost connection); never let that mask the test's own result.
+    try {
+      if (mode === 'on' || failed(testInfo)) {
+        const path = testInfo.outputPath('trace.zip');
+        await context.tracing.stop({ path });
+        await testInfo.attach('trace', { path, contentType: 'application/zip' });
+        if (failed(testInfo)) console.log(`[agilelynx] trace: npx playwright show-trace ${path}`);
+      } else {
+        await context.tracing.stop();
+      }
+    } catch (e) {
+      warn(`无法保存 tracing：${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+}
+
 let traceWarned = false;
 
 export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>({
@@ -73,39 +105,17 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
     { scope: 'worker' },
   ],
 
-  // Same context for every test of the worker: never created or closed here.
+  // agilelynx: the same persistent context for every test, never created or closed here.
+  // fallback: a fresh native context per test, closed at the end.
   context: async ({ agilelynxSession, agilelynx }, use, testInfo) => {
-    const context: BrowserContext = agilelynxSession.context;
-    const mode = agilelynx.trace ?? 'retain-on-failure';
-    let tracing = false;
-    if (mode !== 'off') {
-      try {
-        await context.tracing.start({ screenshots: true, snapshots: true, sources: true, title: testInfo.title });
-        tracing = true;
-      } catch (e) {
-        // Playwright's own use.trace recorder may already trace this context; leave it to that one.
-        const msg = e instanceof Error ? e.message : String(e);
-        if (!/already started/i.test(msg)) warn(`无法开始 tracing：${msg}`);
-      }
-    }
+    const own = agilelynxSession.mode === 'fallback';
+    const context: BrowserContext = own ? await agilelynxSession.newContext!() : agilelynxSession.context;
+    const stopTracing = await startTracing(context, agilelynx.trace ?? 'retain-on-failure', testInfo);
     try {
       await use(context);
     } finally {
-      if (tracing) {
-        // The context may be gone (e.g. lost connection); never let that mask the test's own result.
-        try {
-          if (mode === 'on' || failed(testInfo)) {
-            const path = testInfo.outputPath('trace.zip');
-            await context.tracing.stop({ path });
-            await testInfo.attach('trace', { path, contentType: 'application/zip' });
-            if (failed(testInfo)) console.log(`[agilelynx] trace: npx playwright show-trace ${path}`);
-          } else {
-            await context.tracing.stop();
-          }
-        } catch (e) {
-          warn(`无法保存 tracing：${e instanceof Error ? e.message : String(e)}`);
-        }
-      }
+      await stopTracing();
+      if (own) await context.close().catch(() => {});
     }
   },
 
@@ -114,7 +124,7 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
     const page: Page = await context.newPage();
     try {
       await agilelynxSession.replay(page);
-      wrapGotoWithBaseUrl(page, agilelynxSession.spec.baseUrl);
+      if (agilelynxSession.mode === 'agilelynx') wrapGotoWithBaseUrl(page, agilelynxSession.spec.baseUrl);
       await use(page);
     } finally {
       if (failed(testInfo) && !page.isClosed()) {

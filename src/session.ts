@@ -4,6 +4,7 @@ import { resolveAppDataDir } from './discovery.js';
 import { loadEnvSpec, type EnvSpec } from './env-spec.js';
 import { AgilelynxError, hintFor } from './errors.js';
 import { applyContextLayer, installPageReplay } from './layers.js';
+import { openFallbackSession } from './fallback.js';
 import { createCounters, trackPage, type Counters } from './meta.js';
 
 export interface AgilelynxOptions {
@@ -33,6 +34,8 @@ export interface WorkerSession {
   counters: Counters;
   /** Await the page-level run layer for `page` (runs at most once per page). */
   replay(page: Page): Promise<void>;
+  /** Fallback only: a fresh context with the Env Spec as native options. */
+  newContext?(): Promise<BrowserContext>;
   /** Disconnect, then stop the Profile. Never throws. */
   close(): Promise<void>;
 }
@@ -60,13 +63,33 @@ export async function openWorkerSession(
   parallelIndex: number,
   configDir: string,
 ): Promise<WorkerSession> {
-  const client = await AppClient.connect(resolveAppDataDir(opts.appDataDir));
+  try {
+    return await openAgilelynxSession(opts, parallelIndex, configDir);
+  } catch (e) {
+    // Only "no usable app / kernel" falls back; ticket and profile errors are real problems.
+    const eligible = e instanceof AgilelynxError && (e.code === 'app_not_running' || e.code === 'kernel_missing');
+    if (opts.fallback !== 'playwright' || !eligible) throw e;
+    const { spec, absPath } = await loadEnvSpec(envSpecArg(opts), configDir);
+    return openFallbackSession(spec, absPath, opts.headless ?? false);
+  }
+}
 
+function envSpecArg(opts: AgilelynxConfig): string {
   const specArg = process.env['AGILELYNX_ENV'] || opts.envSpec;
   if (!specArg) {
     throw new AgilelynxError('env_spec_invalid', '未配置 Env Spec：设置 use.agilelynx.envSpec 或环境变量 AGILELYNX_ENV', hintFor('env_spec_invalid'));
   }
-  const { spec, absPath } = await loadEnvSpec(specArg, configDir);
+  return specArg;
+}
+
+async function openAgilelynxSession(
+  opts: AgilelynxConfig,
+  parallelIndex: number,
+  configDir: string,
+): Promise<WorkerSession> {
+  const client = await AppClient.connect(resolveAppDataDir(opts.appDataDir));
+
+  const { spec, absPath } = await loadEnvSpec(envSpecArg(opts), configDir);
 
   const profileName = spec.profiles[parallelIndex];
   if (profileName === undefined) {

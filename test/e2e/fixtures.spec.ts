@@ -91,7 +91,12 @@ function collect(suite: any, out: ResultInfo[]): void {
   }
 }
 
-async function runChild(project: string, specPath: string, workers: number): Promise<ChildRun> {
+async function runChild(
+  project: string,
+  specPath: string,
+  workers: number,
+  extraEnv: Record<string, string> = {},
+): Promise<ChildRun> {
   const outDir = join(work, `out-${++seq}`);
   const reportFile = join(work, `report-${seq}.json`);
   const env: Record<string, string> = {};
@@ -106,6 +111,7 @@ async function runChild(project: string, specPath: string, workers: number): Pro
     PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile,
     FIXTURE_KERNEL_MAJOR: String(major),
     FORCE_COLOR: '0',
+    ...extraEnv,
   });
   const args = [CLI, 'test', '-c', CONFIG, '--project', project, '--workers', String(workers), '--output', outDir];
   const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -291,4 +297,66 @@ test('failure prints show-trace path', async () => {
   expect(lost.status).toBe('failed');
   expect(lost.errors.join('\n')).toContain('real failure');
   expect(lost.errors.join('\n')).not.toMatch(/tracing/i);
+});
+
+const WARNING = '未使用 Agilelynx：版本与身份未钉住';
+const fbSpec = () => ({ ...baseSpec(), colorScheme: 'dark', timezoneId: 'Asia/Tokyo', locale: 'ja-JP' });
+
+test('no app + fallback=playwright runs with warning', async () => {
+  const empty = mkdtempSync(join(tmpdir(), 'agilelynx-empty-'));
+  try {
+    const run = await runChild('fallback', writeSpec(fbSpec()), 1, { AGILELYNX_APP_DATA_DIR: empty });
+    expect(run.code, run.out).toBe(1); // only the browser fixture test fails, on purpose
+    const byTitle = new Map(run.results.map((r) => [r.title, r]));
+    expect(byTitle.get('fallback page gets the Env Spec run layers natively')!.status, run.out).toBe('passed');
+    expect(byTitle.get('each test gets a fresh context')!.status, run.out).toBe('passed');
+    expect(byTitle.get('browser fixture still throws browser_unavailable')!.errors.join('\n')).toContain('身份是持久 context');
+    expect(run.out.split(WARNING).length - 1).toBe(1);
+    const m = meta(byTitle.get('fallback page gets the Env Spec run layers natively')!);
+    expect(m).toMatchObject({ mode: 'fallback', project: 'fallback' });
+    expect(m.profileName ?? null).toBeNull();
+    expect(starts()).toHaveLength(0);
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test('kernel_missing falls back', async () => {
+  fake.respond('POST', '/profiles/:id/start', 409,
+    { error: { code: 'kernel_missing', message: '所需的浏览器内核未安装' } });
+  const run = await runChild('fallback', writeSpec(fbSpec()), 1);
+  expect(run.out).toContain(WARNING);
+  expect(run.results.filter((r) => r.status === 'passed')).toHaveLength(2);
+  expect(stops().every((r) => r.path.includes('/p-a/'))).toBe(true);
+});
+
+test('ticket_unavailable never falls back', async () => {
+  fake.respond('POST', '/profiles/:id/start', 402,
+    { error: { code: 'ticket_unavailable', message: '取不到授权票', reason: 'payment_required' } });
+  const run = await runChild('fallback', writeSpec(fbSpec()), 1);
+  expect(run.code).toBe(1);
+  expect(run.out).toContain('取不到授权票');
+  expect(run.out).not.toContain(WARNING);
+  expect(run.results.some((r) => r.status === 'passed')).toBe(false);
+});
+
+test('profile_busy never falls back', async () => {
+  fake.respond('POST', '/profiles/:id/start', 409, { error: { code: 'profile_busy', message: '档案正忙' } });
+  const run = await runChild('fallback', writeSpec(fbSpec()), 1);
+  expect(run.code).toBe(1);
+  expect(run.out).not.toContain(WARNING);
+  expect(run.results.some((r) => r.status === 'passed')).toBe(false);
+});
+
+test('fallback=error throws app_not_running with hint', async () => {
+  const empty = mkdtempSync(join(tmpdir(), 'agilelynx-empty-'));
+  try {
+    const run = await runChild('basic', writeSpec(baseSpec()), 1, { AGILELYNX_APP_DATA_DIR: empty });
+    expect(run.code).toBe(1);
+    expect(run.out).not.toContain(WARNING);
+    expect(run.out).toContain('app_not_running：');
+    expect(run.results.some((r) => r.status === 'passed')).toBe(false);
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
 });
