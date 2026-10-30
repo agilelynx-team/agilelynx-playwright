@@ -19,7 +19,7 @@ export interface EnvSpec {
   extraHttpHeaders?: Record<string, string>;
 }
 
-export type EnvSpecErrorKind = 'json' | 'rejected' | 'unknown' | 'missing' | 'type' | 'version' | 'range';
+export type EnvSpecErrorKind = 'json' | 'rejected' | 'unknown' | 'missing' | 'type' | 'version' | 'range' | 'read';
 
 /** Known keys; must equal the schema's `properties` (checked by tests). */
 export const ENV_SPEC_KEYS: readonly string[] = [
@@ -191,10 +191,19 @@ export async function loadEnvSpec(
   try {
     text = await readFile(absPath, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
       return fail('missing', `找不到 Env Spec 文件：${absPath}`);
     }
-    throw e;
+    if (code === 'EISDIR') {
+      // The demo kept an Env Spec as a directory; it is one JSON file now.
+      throw new AgilelynxError('env_spec_invalid', `Env Spec 路径是目录，不是文件：${absPath}`,
+        'Env Spec 现在是单个 JSON 文件：把 envSpec 指向 .json 文件（参考 schema/env-spec.schema.json）', {
+          details: { kind: 'read' },
+        });
+    }
+    throw new AgilelynxError('env_spec_invalid', `无法读取 Env Spec 文件：${absPath}（${code ?? (e instanceof Error ? e.message : String(e))}）`,
+      '检查该文件的读取权限', { details: { kind: 'read' } });
   }
   return { spec: validateEnvSpec(text), absPath, text };
 }

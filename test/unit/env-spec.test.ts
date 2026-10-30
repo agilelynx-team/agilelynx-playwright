@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -114,6 +114,31 @@ describe('loadEnvSpec', () => {
       code: 'env_spec_invalid',
       message: `找不到 Env Spec 文件：${abs}`,
     });
+  });
+  it('a directory (the old demo form) is env_spec_invalid with the path and a one-file hint', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alx-'));
+    mkdirSync(join(dir, 'envs', 'm152-qa'), { recursive: true });
+    const abs = resolve(dir, 'envs/m152-qa');
+    const e = await loadEnvSpec('envs/m152-qa', dir).then(() => undefined, (x: unknown) => x);
+    expect(e).toBeInstanceOf(AgilelynxError);
+    expect(e).toMatchObject({ code: 'env_spec_invalid', details: { kind: 'read' } });
+    expect((e as AgilelynxError).message).toContain(abs);
+    expect((e as AgilelynxError).hint).toContain('单个 JSON 文件');
+  });
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('an unreadable file is env_spec_invalid with the path', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alx-'));
+    const file = join(dir, 'locked.json');
+    writeFileSync(file, good);
+    chmodSync(file, 0o000);
+    try {
+      const e = await loadEnvSpec('locked.json', dir).then(() => undefined, (x: unknown) => x);
+      expect(e).toBeInstanceOf(AgilelynxError);
+      expect(e).toMatchObject({ code: 'env_spec_invalid', details: { kind: 'read' } });
+      expect((e as AgilelynxError).message).toContain(resolve(dir, 'locked.json'));
+      expect((e as AgilelynxError).message).toContain('EACCES');
+    } finally {
+      chmodSync(file, 0o600);
+    }
   });
   it('bad JSON file gives kind json', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'alx-'));
