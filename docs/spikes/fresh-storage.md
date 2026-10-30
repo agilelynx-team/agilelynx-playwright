@@ -46,3 +46,14 @@
 ## 性能测试的预算
 
 `test/e2e/fresh-storage.spec.ts` 的「50 sequential tests stay under budget」按 spike 均值 × 1.5 定预算：82.6 × 1.5 ≈ 124 ms。CI（Windows / Linux 托管机）比本机慢，124 ms 的余量只有约 40 ms，容易偶发失败，所以设下限 250 ms：预算 = max(124, 250) = **250 ms / 次恢复（50 次平均）**。这个数仍能抓住数量级的退化（例如每次恢复多一次真实导航或多一次内核重启）。
+
+### CI 实测与 CI 预算（裁定 R18）
+
+预算是回归守卫，不是 SLA。GitHub 托管机上同一测试的实测均值（CI run 41089394146）：ubuntu-latest 298 ms、windows-latest 651 ms，都超过了 250 ms 下限；macos-latest 通过，但日志里没有它的均值（未知）。所以 `process.env.CI` 下按 OS 取更高的下限，约为实测的 3 倍：
+
+| 环境 | 预算（ms / 次恢复，50 次平均） |
+|---|---|
+| 本机（无 `CI`） | 250（spike 均值 × 1.5 ≈ 124，取下限 250） |
+| CI，Linux | 900 |
+| CI，Windows | 2000 |
+| CI，macOS | 250（不变） |

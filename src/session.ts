@@ -51,8 +51,17 @@ export function warn(msg: string): void {
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Quote a command-line argument for display when it is not plain. */
-const shellArg = (s: string): string => (/^[\w./\\:@%+=,-]+$/.test(s) ? s : JSON.stringify(s));
+/**
+ * Display form of a command-line argument: plain paths (POSIX, Windows, 8.3 short names with `~`)
+ * as is; anything else in double quotes. Backslashes are never escaped: they are literal inside
+ * double quotes in cmd, PowerShell and (for the characters a path holds) POSIX shells.
+ */
+const shellArg = (s: string): string => (/^[\w./\\:@%+=,~-]+$/.test(s) ? s : `"${s.replace(/"/g, '\\"')}"`);
+
+/** The CLI command that saves a baseline for `profileName`; `specPath` is absolute, so any cwd works. */
+export function saveCommand(specPath: string, profileName: string): string {
+  return `npx agilelynx baseline save --env ${shellArg(specPath)} --profile ${shellArg(profileName)}`;
+}
 
 /**
  * The Profile's baseline, fetched once per worker; never written to disk or logged. The save hint
@@ -63,7 +72,7 @@ async function fetchBaseline(client: AppClient, id: string, specPath: string, pr
     return (await client.getBaseline(id)).storageState;
   } catch (e) {
     if (e instanceof AgilelynxError && e.code === 'baseline_missing') {
-      e.hint = `freshStorage 需要基线：运行 npx agilelynx baseline save --env ${shellArg(specPath)} --profile ${shellArg(profileName)}`;
+      e.hint = `freshStorage 需要基线：运行 ${saveCommand(specPath, profileName)}`;
     }
     throw e;
   }

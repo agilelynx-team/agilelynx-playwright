@@ -1,11 +1,11 @@
 // freshStorage baseline restore (package spec §5.2, Review Focus 5). Fixture scenarios run as child
 // `playwright test -c fixtures.config.ts` runs (ruling R5); the budget test drives restoreBaseline directly.
 import { test, expect, chromium } from '@playwright/test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { StorageState } from '../../src/client.js';
 import { restoreBaseline, trackOrigins } from '../../src/storage.js';
@@ -17,11 +17,20 @@ const here = dirname(fileURLToPath(import.meta.url));
 const CONFIG = join(here, 'fixtures.config.ts');
 
 /**
- * Mean restore time budget, ms per restore over 50 restores. From docs/spikes/fresh-storage.md:
- * spike mean 82.6 ms × 1.5 ≈ 124 ms, raised to a 250 ms floor so slower CI hosts (Windows / Linux)
- * are not flaky; still catches an order-of-magnitude regression.
+ * Mean restore time budget, ms per restore over 50 restores: a regression guard, not an SLA
+ * (ruling R18). Source: docs/spikes/fresh-storage.md.
+ * - Local: spike mean 82.6 ms × 1.5 ≈ 124 ms, raised to a 250 ms floor.
+ * - CI (`process.env.CI`), per OS from measured GitHub-hosted means (run 41089394146):
+ *   ubuntu 298 ms → 900 ms; windows 651 ms → 2000 ms (about 3× each); macOS mean not in the
+ *   log (unknown), it passed under 250 ms, so it keeps the local budget.
  */
-const BUDGET_MS = 250;
+const BUDGET_MS = !process.env['CI']
+  ? 250
+  : process.platform === 'win32'
+    ? 2000
+    : process.platform === 'darwin'
+      ? 250
+      : 900;
 
 const SID = 'baseline-cookie-value-7f3a';
 
@@ -155,7 +164,13 @@ test('missing baseline error carries save command', async () => {
   expect(run.code).toBe(1);
   expect(run.results.some((r) => r.status === 'passed')).toBe(false);
   expect(run.out).toContain('baseline_missing：');
-  expect(run.out).toContain(`npx agilelynx baseline save --env ${absPath} --profile qa-a`);
+  // The printed --env must name the same file, whatever form the OS gives the temp dir
+  // (8.3 short names on Windows, /var vs /private/var on macOS): compare real paths.
+  const m = /npx agilelynx baseline save --env ("[^"]+"|\S+) --profile qa-a/.exec(run.out);
+  expect(m, run.out).not.toBeNull();
+  const printed = m![1]!.replace(/^"(.*)"$/, '$1');
+  expect(isAbsolute(printed)).toBe(true);
+  expect(realpathSync.native(printed)).toBe(realpathSync.native(absPath));
   // The session cleanup ran: the profile was stopped after the failed fetch.
   const mine = fake.requests.filter((r) => r.path.startsWith('/profiles/p-a/'));
   expect(mine.map((r) => r.path)).toContain('/profiles/p-a/baseline');
