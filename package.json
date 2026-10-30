@@ -1,8 +1,24 @@
 {
   "name": "@agilelynx/playwright",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Playwright fixtures, reporter and CLI for the Agilelynx desktop app local API",
+  "keywords": [
+    "playwright",
+    "agilelynx",
+    "testing",
+    "browser",
+    "reporter",
+    "e2e-testing"
+  ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agilelynx-team/agilelynx-playwright.git"
+  },
+  "homepage": "https://github.com/agilelynx-team/agilelynx-playwright#readme",
+  "bugs": {
+    "url": "https://github.com/agilelynx-team/agilelynx-playwright/issues"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -22,16 +38,24 @@
   },
   "files": [
     "dist",
-    "schema"
+    "schema",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
     "test:e2e": "playwright test --pass-with-no-tests",
-    "lint:words": "node scripts/check-banned-words.mjs"
+    "lint:words": "node scripts/check-banned-words.mjs",
+    "prepack": "npm run build"
   },
   "peerDependencies": {
     "@playwright/test": ">=1.64.0 <2"

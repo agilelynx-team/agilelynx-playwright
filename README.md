@@ -1,12 +1,218 @@
 # @agilelynx/playwright
 
-Playwright fixtures, reporter and CLI that talk to the Agilelynx desktop app's local REST API.
+在 Agilelynx 桌面应用里钉住的浏览器内核与身份（Profile）上跑 Playwright 测试。包提供：
 
-M2 开发中。
+- `test` / `expect`：替换 `@playwright/test` 的导入，`context` / `page` fixture 连到应用启动的 Profile；
+- reporter：把运行与每个用例的结果登记到应用的「运行」页；
+- `agilelynx` 命令行：保存登录态基线、环境自检。
+
+## 要求
+
+- Node `>=20.19`（Playwright 配置文件以 CommonJS 转译时需要 Node 的 `require(esm)`，20.19 起默认可用）。
+- `@playwright/test` `>=1.64.0 <2`（peer 依赖）。
+- 已安装并运行的 Agilelynx 应用，本地 API `apiVersion ≥ 2`。版本过旧时报 `app_too_old`。
+- 平台：macOS、Windows。其他平台需要用 `AGILELYNX_APP_DATA_DIR` 或 `appDataDir` 指出应用数据目录（见下）。
+
+## 安装
+
+```sh
+npm i -D @agilelynx/playwright
+```
+
+`@playwright/test` 作为 peer 依赖，需要项目里已有。
+
+## 配置
+
+```ts
+// playwright.config.ts
+import { defineConfig } from '@playwright/test';
+import type { AgilelynxOptions } from '@agilelynx/playwright';
+
+export default defineConfig<AgilelynxOptions>({
+  workers: 2,
+  reporter: [['list'], ['@agilelynx/playwright/reporter']],
+  use: {
+    agilelynx: { envSpec: './envs/m152-qa.env.json', freshStorage: true },
+  },
+});
+```
+
+测试文件把导入来源换成本包（一次性改动）：
+
+```ts
+// tests/*.spec.ts
+import { test, expect } from '@agilelynx/playwright';
+```
+
+`@playwright/test` 的其余导出（`Page`、`Locator`、`devices`、`defineConfig` 等）也从本包原样再导出。之后切换浏览器内核版本或身份，只改 `agilelynx.envSpec` 指向的文件。
+
+### 选项 `use.agilelynx`
+
+| 选项 | 缺省 | 说明 |
+|---|---|---|
+| `envSpec` | 必填 | Env Spec 文件路径，相对 Playwright 配置文件所在目录 |
+| `fallback` | `'error'` | `'playwright'`：应用或内核不可用时退回 Playwright 自带 Chromium，见 [fallback](#fallback) |
+| `freshStorage` | `false` | 每个测试前把该 Profile 的存储恢复到基线，见 [freshStorage](#freshstorage) |
+| `headless` | `false` | 传给应用启动 Profile；缺省有窗口。fallback 模式下未设置时沿用 Playwright 的 `headless` |
+| `trace` | `'retain-on-failure'` | `'on'` / `'off'` / `'retain-on-failure'`，见 [Tracing](#tracing) |
+| `appDataDir` | 按系统 | 应用数据目录（发现文件所在处）。缺省读环境变量 `AGILELYNX_APP_DATA_DIR`，再缺省取系统默认：`~/Library/Application Support/dev.agilelynx.desktop`（macOS）、`%APPDATA%\dev.agilelynx.desktop`（Windows） |
+
+环境变量：
+
+- `AGILELYNX_ENV`：覆盖 `envSpec`（CI 矩阵里切换环境用）。
+- `AGILELYNX_APP_DATA_DIR`：应用数据目录；选项 `appDataDir` 优先于它。
+
+相对路径的基准：
+
+- `envSpec` 与 `AGILELYNX_ENV`：相对配置文件所在目录；
+- 命令行 `--env`：相对当前工作目录。
+
+## Env Spec
+
+一个 JSON 文件，版本 `1`，描述「用哪个浏览器内核大版本、哪些 Profile、什么运行环境」。编辑器补全用 `$schema`：
+
+```json
+{
+  "$schema": "./node_modules/@agilelynx/playwright/schema/env-spec.schema.json",
+  "version": 1,
+  "name": "m152-qa",
+  "kernelMajor": 152,
+  "profiles": ["qa-a", "qa-b"],
+  "timezoneId": "Asia/Shanghai",
+  "locale": "zh-CN",
+  "viewport": { "width": 1280, "height": 800 },
+  "colorScheme": "light",
+  "baseUrl": "https://staging.example.com"
+}
+```
+
+（包也导出 `@agilelynx/playwright/env-spec.schema.json`，供支持包导出路径的工具引用。）
+
+必填：`version`、`name`（1–64 字）、`kernelMajor`（整数 ≥ 1）、`profiles`（Profile 名数组，不重复）。可选运行层键：`timezoneId`、`locale`、`viewport`、`colorScheme`（`light` / `dark`）、`reducedMotion`（`reduce` / `no-preference`）、`geolocation`（`latitude`、`longitude`、可选 `accuracy`）、`baseUrl`（`http(s)://`）、`permissions`、`offline`、`extraHttpHeaders`。出现其他键会报 `env_spec_invalid`；`userAgent`、`executablePath`、`channel`、`storageState`、`proxy`、`httpCredentials` 会被明确拒绝并说明原因（内核、身份、代理由应用里的 Profile 决定）。
+
+## workers 与 Profile
+
+每个 worker 按 `parallelIndex` 取 `profiles[parallelIndex]` 对应的 Profile，所以 `workers` 必须 ≤ `profiles` 的个数，否则报 `env_spec_invalid`（暂不排队）。Profile 必须在应用里已存在，且浏览器内核大版本与 `kernelMajor` 一致。
+
+## 持久身份的语义
+
+身份是应用里的 Profile，包通过 CDP 连到它的默认 context：
+
+- `context` fixture 在同一个 worker 内共享，不会为每个测试新建或关闭；
+- `browser` fixture 不可用，使用会抛 `browser_unavailable`，请改用 `context` / `page`；
+- 每个测试的 `page` 是新开的，测试结束即关闭（含测试里弹出的页面）；默认 context 的初始页保持不动；
+- Env Spec 的 `baseUrl` 只作用于 `page.goto` 的相对地址，不作用于 `toHaveURL` / `waitForURL`。这与 Playwright 原生的 `baseURL` 不同：原生的只在 fallback 模式下由 Playwright 套用。
+
+## freshStorage
+
+`freshStorage: true` 时，每个测试开始前把 Profile 的存储恢复到基线：
+
+- 清除：cookie，以及当前已打开页面所在站点与基线站点的 localStorage、sessionStorage、IndexedDB、Cache Storage、Service Worker；
+- 恢复：基线里的 cookie 与各站点的 localStorage。sessionStorage 与 IndexedDB 不属于基线，清空即可；
+- 只对使用 `context` / `page` 的测试生效；
+- 恢复期间会短暂出现一个临时标签页（不访问被测站点），随后关闭；
+- 基线在 worker 启动时取一次，只放内存，不写盘；
+- fallback 模式下是空操作（每个测试本来就是全新 context）；
+- 没有基线时报 `baseline_missing`，提示里带完整的保存命令。
+
+保存基线：先用 `npx agilelynx baseline save --env <文件> --profile <名>` 启动有窗口的 Profile，在窗口里准备好登录态后回到终端按回车，包采集当前存储并交给应用。详见 [命令行](#命令行)。
+
+性能：每个测试多出一次恢复，实测约为（来源 `docs/spikes/fresh-storage.md`）
+
+| 环境 | 每个测试 |
+|---|---|
+| macOS 本机 | 约 70–80 ms |
+| CI ubuntu | 约 300 ms |
+| CI windows | 约 650 ms |
+
+## Tracing
+
+`agilelynx.trace` 控制每个测试的 tracing：`'retain-on-failure'`（缺省）只在失败时保留 `trace.zip`，`'on'` 总是保留，`'off'` 关闭。保留的 trace 会作为附件挂到测试，失败时终端打印 `npx playwright show-trace <路径>`。失败的测试还会附上失败截图。
+
+如果你设了 Playwright 原生的 `use.trace`（非 `'off'`），则由 Playwright 原生 tracing 记录，`agilelynx.trace` 让位，并警告一次：
+
+```
+[agilelynx] 检测到 use.trace：由 Playwright 原生 tracing 记录，agilelynx.trace 不生效
+```
+
+## reporter
+
+在 `reporter` 里加上 `'@agilelynx/playwright/reporter'`。它会：
+
+- 测试开始时向应用登记本次运行（project、Env Spec、workers、Playwright 与包的版本）；
+- 每个用例结束上报一条结果，批量发送；
+- 每个 project 首个用例后补报实际的内核构建号与 Chromium 版本；
+- 运行结束时补报结果汇总，最多等待 5 秒。
+
+登记只针对配置了 `use.agilelynx` 的 project。应用不可用或登记失败时，只打印一条警告（`[agilelynx] 未登记本次运行：…`），**绝不改变测试的退出码**。
+
+## 命令行
+
+```
+npx agilelynx baseline save --env <文件> --profile <名> [--no-wait]
+npx agilelynx doctor [--env <文件>]
+```
+
+- `baseline save`：启动该 Profile（有窗口）、连接、提示在窗口里准备好登录态后按回车、采集存储并保存为该 Profile 的基线、断开并停止。`--no-wait` 不等回车，立即采集。完成后打印站点数与 cookie 数（不打印内容）。Profile 正被手工窗口占用时报 `profile_busy`。
+- `doctor`：逐项自检并打印 ✓ / ✗：发现文件、`apiVersion`、Env Spec（给了 `--env` 时）、Profile 是否存在且内核大版本一致、内核是否已安装、授权票状态。某项失败时后续依赖它的项显示「跳过」。
+- 退出码：`0` 成功，`1` 运行失败（`doctor` 有任何 ✗ 也是 `1`），`2` 用法错误（未知命令、缺参数）。
+
+## fallback
+
+`fallback: 'playwright'` 时，下列情形退回 Playwright 自带 Chromium，套用 Env Spec 的运行层（`timezoneId`、`locale` 等走 Playwright 原生选项），并打印一次 `[agilelynx] 未使用 Agilelynx：版本与身份未钉住`：
+
+- `app_not_running`：应用没在运行或连不上；
+- `kernel_missing`：所需浏览器内核未安装；
+- `unsupported_platform`：当前平台没有默认应用数据目录。
+
+以下情形**从不** fallback，会原样报错：授权票问题（`ticket_unavailable`）、`profile_busy`、`app_timeout` 以及 Profile、Env Spec 的各类错误。它们是需要你处理的状态，不该被静默绕开。
+
+fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`browser` fixture 仍不可用，`baseUrl` 由 Playwright 原生 `baseURL` 套用。`headless` 在 `agilelynx.headless` 未设置时沿用 Playwright 的 `headless`（缺省 `true`），因此没有显示器的 CI 也能跑。
+
+## 错误
+
+所有错误都是 `AgilelynxError`，带 `code`、`message` 与 `hint`（下一步）。需要分支时按 `code`（以及 `ticket_unavailable` 的 `reason`）判断，不要解析 `message`。Playwright 只打印 `message` 与堆栈，所以包会另外打印一行 `[agilelynx] <code>：<hint>`。
+
+| `code` | 含义 | 下一步（hint） |
+|---|---|---|
+| `app_not_running` | 找不到发现文件、端口连不上，或端口上不是 Agilelynx 应用 | 打开 Agilelynx 应用；或设 `fallback: 'playwright'` |
+| `app_timeout` | 应用接了连接但在时限内没有响应 | 应用无响应：详情见应用日志 |
+| `unauthorized` | 应用拒绝了本地 API 鉴权 | 应用已重启？重跑测试 |
+| `app_too_old` | 应用的本地 API `apiVersion` 低于 2 | 更新 Agilelynx 应用 |
+| `env_spec_invalid` | Env Spec 读不了或不合格；`workers` 超过 `profiles` 个数；没配置 `envSpec` 也没设 `AGILELYNX_ENV` | 检查 Env Spec 文件内容，参考 schema（出错的键会在提示里点名） |
+| `profile_not_found` | 应用里没有 Env Spec 指定名字的 Profile | 在应用里新建或修改 Profile |
+| `profile_kernel_mismatch` | Profile 的浏览器内核大版本与 `kernelMajor` 不一致 | 在应用里新建或修改 Profile |
+| `kernel_missing` | 所需浏览器内核未安装 | 在应用内核页下载浏览器内核 M`<major>` |
+| `kernel_mismatch` | 连上的浏览器内核实际大版本与 `kernelMajor` 不一致，拒绝运行 | 检查 Profile 使用的浏览器内核大版本 |
+| `profile_busy` | 该 Profile 正被手工窗口占用 | 关掉该 Profile 的手工窗口 |
+| `baseline_missing` | `freshStorage` 需要基线但 Profile 还没有 | 运行提示里给出的 `npx agilelynx baseline save --env … --profile …` |
+| `ticket_unavailable` | 授权票不可用，`reason` 说明原因（下表） | 按 `reason` |
+| `browser_unavailable` | 使用了 `browser` fixture | 在测试参数里改用 `context` 或 `page` |
+| `unsupported_platform` | 当前平台没有默认应用数据目录 | 设置 `AGILELYNX_APP_DATA_DIR` 或选项 `appDataDir` 指向应用数据目录 |
+| `internal` | 包或应用的异常状态（无法解析的应用响应、CDP 默认 context 数不是 1、Profile 启动后 CDP 仍未就绪等） | 详情见应用日志 |
+| `interrupted` | `baseline save` 等待回车时被 Ctrl+C 中断（仅命令行） | 重新运行 baseline save |
+| `stdin_closed` | `baseline save` 等回车时标准输入已关闭（仅命令行） | 交互终端里运行，或加 `--no-wait` 立即采集 |
+
+应用返回的其他错误码原样透传，`hint` 为「详情见应用日志」。
+
+`ticket_unavailable` 的 `reason`：
+
+| `reason` | 下一步 |
+|---|---|
+| `registration_required` | 打开 Agilelynx 应用的账号页注册以继续 |
+| `unauthorized` | 打开 Agilelynx 应用的账号页重新登录 |
+| `payment_required` | 账号设备数已满：在应用账号页移除一台设备 |
+| `rate_limited` / `service_unavailable` | 稍后重试；应用给出等待时间时显示「N 秒后重试」 |
+| `generation_retired` | 在应用内核页升级到应用给出的构建号或更新 |
+| `ticket_file_expired` | 向管理员索取新票文件并在应用账号页导入 |
 
 ## 开发
 
-- 构建：`npm run build`（使用 `tsc`，产物在 `dist/`）
-- 单元测试：`npm test`（Vitest）
-- 集成测试：`npm run test:e2e`（Playwright）
-- 措辞守卫：`npm run lint:words`
+```sh
+npm run build        # tsc，产物在 dist/
+npm test             # 单元测试（Vitest）
+npm run test:e2e     # 集成测试（Playwright，使用假本地 API）
+npm run lint:words   # 措辞守卫（src、README.md、schema）
+```
+
+发布前 `prepack` 会自动构建。

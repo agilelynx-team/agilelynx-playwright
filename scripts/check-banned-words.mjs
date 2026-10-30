@@ -8,12 +8,19 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = dirname(here);
 const ALLOW_MARK = 'banned-words: allow';
 const SCAN_PATHS = ['src', 'README.md', 'schema'];
+// Package-only additions. scripts/banned-words.txt stays a byte-identical copy of the app's list.
+export const EXTRA_WORDS = ['agilelogin'];
 
 export function loadWords(file = join(here, 'banned-words.txt')) {
   return readFileSync(file, 'utf8')
     .split(/\r?\n/)
     .map((l) => l.trim().toLowerCase())
     .filter((l) => l.length > 0);
+}
+
+/** The shared list plus this package's extra words; what the CLI scan uses. */
+export function loadAllWords() {
+  return [...loadWords(), ...EXTRA_WORDS];
 }
 
 /** Returns { hits: ['file:line:word'], allowed: number of exempted lines }. */
@@ -42,7 +49,7 @@ function collect(path, out) {
   }
 }
 
-export function scanPaths(paths = SCAN_PATHS, base = root, words = loadWords()) {
+export function scanPaths(paths = SCAN_PATHS, base = root, words = loadAllWords()) {
   const files = [];
   for (const p of paths) collect(join(base, p), files);
   const hits = [];
