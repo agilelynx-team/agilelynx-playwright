@@ -1,0 +1,259 @@
+// Drives child `playwright test -c fixtures.config.ts` runs against a fake app and real CDP endpoints
+// (ruling R5): scenarios that need their own workers, a failing run or a crashed worker.
+import { test, expect, chromium } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startFakeApp, type FakeApp } from '../fake-app.js';
+import { startCdpBrowser, type CdpBrowser } from '../cdp-browser.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const CONFIG = join(here, 'fixtures.config.ts');
+const CLI = createRequire(import.meta.url).resolve('@playwright/test/cli');
+
+let fake: FakeApp;
+let cdpA: CdpBrowser;
+let cdpB: CdpBrowser;
+let major: number;
+let work: string;
+
+test.describe.configure({ timeout: 120_000 });
+
+test.beforeAll(async () => {
+  test.setTimeout(60_000);
+  [cdpA, cdpB] = await Promise.all([startCdpBrowser(), startCdpBrowser()]);
+  const probe = await chromium.connectOverCDP(cdpA.endpoint);
+  major = Number(probe.version().split('.')[0]);
+  await probe.close();
+  fake = await startFakeApp({
+    profiles: [
+      { id: 'p-a', name: 'qa-a', kernelMajor: major, running: false, hasBaseline: false },
+      { id: 'p-b', name: 'qa-b', kernelMajor: major, running: false, hasBaseline: false },
+      { id: 'p-x', name: 'qa-wrong', kernelMajor: major + 1, running: false, hasBaseline: false },
+    ],
+  });
+  fake.setCdpEndpoint(cdpA.endpoint);
+  fake.setCdpEndpoint(cdpB.endpoint, 'p-b');
+  work = mkdtempSync(join(tmpdir(), 'agilelynx-fixtures-'));
+});
+
+test.afterAll(async () => {
+  await fake?.close();
+  await Promise.all([cdpA?.close(), cdpB?.close()]);
+  if (work) rmSync(work, { recursive: true, force: true });
+});
+
+test.beforeEach(() => {
+  fake.clearRequests();
+  fake.clearOverrides();
+});
+
+let seq = 0;
+function writeSpec(spec: Record<string, unknown>): string {
+  const path = join(work, `spec-${++seq}.env.json`);
+  writeFileSync(path, JSON.stringify({ version: 1, name: 'fixture', ...spec }));
+  return path;
+}
+
+interface ResultInfo {
+  title: string;
+  status: string;
+  errors: string[];
+  attachments: { name: string; contentType: string; path?: string; body?: string }[];
+  parallelIndex: number;
+  workerIndex: number;
+}
+interface ChildRun {
+  code: number | null;
+  out: string;
+  reportText: string;
+  results: ResultInfo[];
+}
+
+function collect(suite: any, out: ResultInfo[]): void {
+  for (const s of suite.suites ?? []) collect(s, out);
+  for (const spec of suite.specs ?? []) {
+    for (const t of spec.tests ?? []) {
+      for (const r of t.results ?? []) {
+        out.push({
+          title: spec.title,
+          status: r.status,
+          errors: (r.errors ?? []).map((e: any) => String(e.message ?? '')),
+          attachments: r.attachments ?? [],
+          parallelIndex: r.parallelIndex,
+          workerIndex: r.workerIndex,
+        });
+      }
+    }
+  }
+}
+
+async function runChild(project: string, specPath: string, workers: number): Promise<ChildRun> {
+  const outDir = join(work, `out-${++seq}`);
+  const reportFile = join(work, `report-${seq}.json`);
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    // Drop the parent worker's own Playwright test-runner variables.
+    if (v === undefined || k.startsWith('TEST_') || k.startsWith('PW_') || k === 'PLAYWRIGHT_JSON_OUTPUT_NAME') continue;
+    env[k] = v;
+  }
+  Object.assign(env, {
+    AGILELYNX_APP_DATA_DIR: fake.dir,
+    AGILELYNX_ENV: specPath,
+    PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile,
+    FIXTURE_KERNEL_MAJOR: String(major),
+    FORCE_COLOR: '0',
+  });
+  const args = [CLI, 'test', '-c', CONFIG, '--project', project, '--workers', String(workers), '--output', outDir];
+  const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', (d: Buffer) => (out += d.toString()));
+  child.stderr.on('data', (d: Buffer) => (out += d.toString()));
+  const code = await new Promise<number | null>((r) => child.once('close', (c) => r(c)));
+  const reportText = existsSync(reportFile) ? readFileSync(reportFile, 'utf8') : '{}';
+  const results: ResultInfo[] = [];
+  collect(JSON.parse(reportText), results);
+  return { code, out, reportText, results };
+}
+
+const starts = () => fake.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/start'));
+const stops = () => fake.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/stop'));
+const ids = (rs: { path: string }[]) => rs.map((r) => r.path.split('/')[2]);
+const meta = (r: ResultInfo) => {
+  const a = r.attachments.find((x) => x.name === 'agilelynx-meta');
+  return a?.body === undefined ? undefined : JSON.parse(Buffer.from(a.body, 'base64').toString('utf8'));
+};
+const baseSpec = () => ({ kernelMajor: major, profiles: ['qa-a', 'qa-b'], viewport: { width: 640, height: 480 } });
+
+test('two workers use two profiles by parallelIndex', async () => {
+  const run = await runChild('basic', writeSpec(baseSpec()), 2);
+  expect(run.code, run.out).toBe(0);
+  expect(run.results).toHaveLength(4);
+  expect(new Set(run.results.map((r) => r.parallelIndex))).toEqual(new Set([0, 1]));
+  expect(ids(starts()).sort()).toEqual(['p-a', 'p-b']);
+  const byIndex = new Map(run.results.map((r) => [r.parallelIndex, meta(r)?.profileName]));
+  expect(byIndex.get(0)).toBe('qa-a');
+  expect(byIndex.get(1)).toBe('qa-b');
+  const startBody = starts()[0]!.body as Record<string, unknown>;
+  expect(startBody).toEqual({ headless: true, runtime: {} });
+});
+
+test('stop called on worker teardown', async () => {
+  const run = await runChild('basic', writeSpec(baseSpec()), 2);
+  expect(run.code, run.out).toBe(0);
+  expect(ids(stops()).sort()).toEqual(['p-a', 'p-b']);
+  // Disconnect first, then stop: stop is the last request for each profile.
+  for (const id of ['p-a', 'p-b']) {
+    const mine = fake.requests.filter((r) => r.path.startsWith(`/profiles/${id}/`));
+    expect(mine.at(-1)!.path).toBe(`/profiles/${id}/stop`);
+  }
+});
+
+test('meta attachment present and has no token', async () => {
+  const run = await runChild('basic', writeSpec({ ...baseSpec(), timezoneId: 'Asia/Tokyo', locale: 'ja-JP' }), 2);
+  expect(run.code, run.out).toBe(0);
+  expect((starts()[0]!.body as any).runtime).toEqual({ timezoneId: 'Asia/Tokyo', locale: 'ja-JP' });
+  for (const r of run.results) {
+    const m = meta(r);
+    expect(m, r.title).toBeDefined();
+    expect(Object.keys(m).sort()).toEqual(
+      ['chromiumVersion', 'consoleErrors', 'failedRequests', 'kernelBuild', 'mode', 'profileName', 'project'].sort(),
+    );
+    expect(m).toMatchObject({ project: 'basic', mode: 'agilelynx', kernelBuild: 5, chromiumVersion: '152.0.7977.140' });
+    if (r.title === 'counts console errors and failed requests') {
+      // console.error plus Chromium's own "Failed to load resource" console error.
+      expect(m.consoleErrors).toBeGreaterThanOrEqual(1);
+      expect(m.failedRequests).toBe(1);
+    } else {
+      expect(m).toMatchObject({ consoleErrors: 0, failedRequests: 0 });
+    }
+  }
+  expect(run.reportText).not.toContain(fake.token);
+  expect(run.out).not.toContain(fake.token);
+});
+
+test('worker restart after crash reuses same profile', async () => {
+  const run = await runChild('crash', writeSpec({ kernelMajor: major, profiles: ['qa-a'] }), 1);
+  expect(run.code).toBe(1);
+  const byTitle = new Map(run.results.map((r) => [r.title, r]));
+  expect(byTitle.get('before crash')!.status).toBe('passed');
+  expect(byTitle.get('crash the worker')!.status).not.toBe('passed');
+  const after = byTitle.get('after crash')!;
+  expect(after.status, run.out).toBe('passed');
+  expect(after.parallelIndex).toBe(0);
+  expect(after.workerIndex).toBeGreaterThan(byTitle.get('before crash')!.workerIndex);
+  expect(ids(starts())).toEqual(['p-a', 'p-a']);
+  expect(run.out).not.toContain('workers 数超过');
+});
+
+test('more workers than profiles fails with needed count', async () => {
+  const run = await runChild('basic', writeSpec({ ...baseSpec(), profiles: ['qa-a'] }), 2);
+  expect(run.code).toBe(1);
+  expect(run.out).toContain('workers 数超过 Env Spec 的 profiles 数（需要至少 2 个）');
+  expect(ids(starts()).every((id) => id === 'p-a')).toBe(true);
+  expect(run.results.some((r) => r.status === 'passed')).toBe(true);
+  expect(run.out).toContain('env_spec_invalid：');
+});
+
+test('kernel_missing hint names the major', async () => {
+  fake.respond('POST', '/profiles/:id/start', 409,
+    { error: { code: 'kernel_missing', message: '所需的浏览器内核未安装' } });
+  const run = await runChild('basic', writeSpec(baseSpec()), 1);
+  expect(run.code).toBe(1);
+  expect(run.out).toContain('所需的浏览器内核未安装');
+  expect(run.out).toContain(`在应用内核页下载浏览器内核 M${major}`);
+});
+
+test('kernel major mismatch error', async () => {
+  // Profile and Env Spec agree on a major the running kernel is not: the UA check refuses it.
+  const run = await runChild('basic', writeSpec({ kernelMajor: major + 1, profiles: ['qa-wrong'] }), 1);
+  expect(run.code).toBe(1);
+  expect(run.out).toContain(`Chrome/${major + 1}.`);
+  expect(run.results.every((r) => r.status !== 'passed')).toBe(true);
+  expect(ids(starts())[0]).toBe('p-x');
+  expect(ids(stops())).toContain('p-x');
+
+  // Env Spec major differs from the Profile's: refused before start.
+  fake.clearRequests();
+  const run2 = await runChild('basic', writeSpec({ kernelMajor: major + 1, profiles: ['qa-a'] }), 1);
+  expect(run2.code).toBe(1);
+  expect(run2.out).toContain(`M${major + 1}`);
+  expect(starts()).toHaveLength(0);
+});
+
+test('cdpReady false triggers stop+start once', async () => {
+  fake.respond('POST', '/profiles/:id/start', 200,
+    { cdpReady: false, kernelBuild: 5, chromiumVersion: '152.0.7977.140', warnings: [] }, { times: 1 });
+  const run = await runChild('basic', writeSpec(baseSpec()), 1);
+  expect(run.code, run.out).toBe(0);
+  const lifecycle = fake.requests
+    .filter((r) => r.method === 'POST' && /^\/profiles\/[^/]+\/(start|stop)$/.test(r.path))
+    .map((r) => r.path);
+  expect(lifecycle).toEqual(['/profiles/p-a/start', '/profiles/p-a/stop', '/profiles/p-a/start', '/profiles/p-a/stop']);
+});
+
+test('browser fixture throws helpful error', async () => {
+  const run = await runChild('failing', writeSpec(baseSpec()), 1);
+  expect(run.code).toBe(1);
+  const r = run.results.find((x) => x.title === 'browser fixture is not available')!;
+  expect(r.status).toBe('failed');
+  expect(r.errors.join('\n')).toContain('身份是持久 context，请用 `context` / `page`');
+  expect(run.reportText).not.toContain(fake.token);
+});
+
+test('failure prints show-trace path', async () => {
+  const run = await runChild('failing', writeSpec(baseSpec()), 1);
+  expect(run.code).toBe(1);
+  const m = /npx playwright show-trace (\S+trace\.zip)/.exec(run.out);
+  expect(m, run.out).not.toBeNull();
+  expect(existsSync(m![1]!)).toBe(true);
+  const r = run.results.find((x) => x.title === 'failing test keeps a trace')!;
+  expect(r.status).toBe('failed');
+  const names = r.attachments.map((a) => a.name);
+  expect(names).toEqual(expect.arrayContaining(['trace', 'screenshot', 'agilelynx-meta']));
+  const shot = r.attachments.find((a) => a.name === 'screenshot')!;
+  expect(existsSync(shot.path!)).toBe(true);
+});

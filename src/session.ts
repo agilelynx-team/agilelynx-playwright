@@ -1,0 +1,168 @@
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { AppClient, type StartBody, type StartResult } from './client.js';
+import { resolveAppDataDir } from './discovery.js';
+import { loadEnvSpec, type EnvSpec } from './env-spec.js';
+import { AgilelynxError, hintFor } from './errors.js';
+import { applyContextLayer, installPageReplay } from './layers.js';
+import { createCounters, trackPage, type Counters } from './meta.js';
+
+export interface AgilelynxOptions {
+  agilelynx: {
+    /** Env Spec path, relative to the config directory. `AGILELYNX_ENV` overrides it. */
+    envSpec: string;
+    fallback?: 'error' | 'playwright';
+    freshStorage?: boolean;
+    headless?: boolean;
+    trace?: 'retain-on-failure' | 'on' | 'off';
+    appDataDir?: string;
+  };
+}
+export type AgilelynxConfig = AgilelynxOptions['agilelynx'];
+
+export interface WorkerSession {
+  mode: 'agilelynx' | 'fallback';
+  spec: EnvSpec;
+  specPath: string;
+  profileName?: string;
+  profileId?: string;
+  context: BrowserContext;
+  browser: Browser;
+  kernelBuild?: number;
+  chromiumVersion?: string;
+  /** Console-error / failed-request counters for every page of the context; reset per test. */
+  counters: Counters;
+  /** Await the page-level run layer for `page` (runs at most once per page). */
+  replay(page: Page): Promise<void>;
+  /** Disconnect, then stop the Profile. Never throws. */
+  close(): Promise<void>;
+}
+
+export function warn(msg: string): void {
+  console.warn(`[agilelynx] ${msg}`);
+}
+
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+async function startProfile(client: AppClient, id: string, body: StartBody, spec: EnvSpec): Promise<StartResult> {
+  try {
+    return await client.start(id, body);
+  } catch (e) {
+    if (e instanceof AgilelynxError && e.code === 'kernel_missing') {
+      e.hint = hintFor('kernel_missing', undefined, { kernelMajor: spec.kernelMajor });
+    }
+    throw e;
+  }
+}
+
+/** Per-worker session, package spec §3.1–§3.2. */
+export async function openWorkerSession(
+  opts: AgilelynxConfig,
+  parallelIndex: number,
+  configDir: string,
+): Promise<WorkerSession> {
+  const client = await AppClient.connect(resolveAppDataDir(opts.appDataDir));
+
+  const specArg = process.env['AGILELYNX_ENV'] || opts.envSpec;
+  if (!specArg) {
+    throw new AgilelynxError('env_spec_invalid', '未配置 Env Spec：设置 use.agilelynx.envSpec 或环境变量 AGILELYNX_ENV', hintFor('env_spec_invalid'));
+  }
+  const { spec, absPath } = await loadEnvSpec(specArg, configDir);
+
+  const profileName = spec.profiles[parallelIndex];
+  if (profileName === undefined) {
+    throw new AgilelynxError(
+      'env_spec_invalid',
+      `workers 数超过 Env Spec 的 profiles 数（需要至少 ${parallelIndex + 1} 个）`,
+      hintFor('env_spec_invalid'),
+    );
+  }
+  const profile = (await client.profiles()).find((p) => p.name === profileName);
+  if (!profile) {
+    throw new AgilelynxError('profile_not_found', `应用里没有名为「${profileName}」的 Profile`, hintFor('profile_not_found'));
+  }
+  if (profile.kernelMajor !== spec.kernelMajor) {
+    throw new AgilelynxError(
+      'profile_kernel_mismatch',
+      `Profile「${profileName}」的浏览器内核是 M${profile.kernelMajor}，Env Spec 要求 M${spec.kernelMajor}`,
+      hintFor('profile_kernel_mismatch'),
+    );
+  }
+
+  const runtime: { timezoneId?: string; locale?: string } = {};
+  if (spec.timezoneId) runtime.timezoneId = spec.timezoneId;
+  if (spec.locale) runtime.locale = spec.locale;
+  const body: StartBody = { headless: opts.headless ?? false, runtime };
+
+  let started = await startProfile(client, profile.id, body, spec);
+  if (!started.cdpReady) {
+    await client.stop(profile.id);
+    started = await startProfile(client, profile.id, body, spec);
+  }
+
+  const stop = async (): Promise<void> => {
+    try {
+      await client.stop(profile.id);
+    } catch (e) {
+      warn(`停止 Profile「${profileName}」失败：${errMsg(e)}`);
+    }
+  };
+
+  let browser: Browser | undefined;
+  const close = async (): Promise<void> => {
+    try {
+      await browser?.close();
+    } catch (e) {
+      warn(`断开 CDP 连接失败：${errMsg(e)}`);
+    }
+    await stop();
+  };
+
+  try {
+    if (!started.cdpReady || !started.cdpEndpoint) {
+      throw new AgilelynxError('internal', `Profile「${profileName}」启动后 CDP 仍未就绪（已重试一次）`, hintFor('internal'));
+    }
+    for (const w of started.warnings ?? []) warn(w);
+
+    browser = await chromium.connectOverCDP(started.cdpEndpoint);
+    const contexts = browser.contexts();
+    if (contexts.length !== 1) {
+      throw new AgilelynxError('internal', `CDP 默认上下文数为 ${contexts.length}`, hintFor('internal'));
+    }
+    const context = contexts[0]!;
+
+    const cdp = await browser.newBrowserCDPSession();
+    const { userAgent } = (await cdp.send('Browser.getVersion')) as { userAgent: string };
+    await cdp.detach().catch(() => {});
+    if (!userAgent.includes(`Chrome/${spec.kernelMajor}.`)) {
+      throw new AgilelynxError(
+        'kernel_mismatch',
+        `浏览器内核报告的 UA 不含 Chrome/${spec.kernelMajor}.（实际：${userAgent}），拒绝在错误的大版本上运行`,
+        '检查 Profile 使用的浏览器内核大版本',
+      );
+    }
+
+    await applyContextLayer(context, spec);
+    const replay = installPageReplay(context, spec);
+    const counters = createCounters();
+    for (const p of context.pages()) trackPage(p, counters);
+    context.on('page', (p) => trackPage(p, counters));
+
+    return {
+      mode: 'agilelynx',
+      spec,
+      specPath: absPath,
+      profileName,
+      profileId: profile.id,
+      context,
+      browser,
+      kernelBuild: started.kernelBuild,
+      chromiumVersion: started.chromiumVersion,
+      counters,
+      replay,
+      close,
+    };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}

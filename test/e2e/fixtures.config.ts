@@ -1,0 +1,20 @@
+// Child config for fixture scenarios. Not run by the root config: test/e2e/fixtures.spec.ts spawns
+// `playwright test -c test/e2e/fixtures.config.ts --project <name>` against a fake app.
+// The Env Spec path arrives via AGILELYNX_ENV (generated per run), the fake app via AGILELYNX_APP_DATA_DIR.
+import { defineConfig } from '@playwright/test';
+import type { AgilelynxOptions } from '../../src/index.js';
+
+export default defineConfig<AgilelynxOptions>({
+  workers: 2,
+  retries: 0,
+  reporter: [['list'], ['json']],
+  use: {
+    // Overridden by AGILELYNX_ENV in every run.
+    agilelynx: { envSpec: './not-used.env.json', headless: true },
+  },
+  projects: [
+    { name: 'basic', testDir: './projects/basic', fullyParallel: true },
+    { name: 'crash', testDir: './projects/crash' },
+    { name: 'failing', testDir: './projects/failing' },
+  ],
+});

@@ -40,7 +40,8 @@ export function installPageReplay(ctx: BrowserContext, spec: EnvSpec): (page: Pa
     let run = runs.get(page);
     if (!run) {
       run = replayOnce(page, spec).catch((e) => {
-        if (!page.isClosed()) throw e;
+        // isClosed() can still be false while an in-flight call rejects with "Target closed".
+        if (!page.isClosed() && !/closed/i.test(e instanceof Error ? e.message : String(e))) throw e;
       });
       runs.set(page, run);
     }

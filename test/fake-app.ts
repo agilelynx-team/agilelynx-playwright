@@ -63,7 +63,8 @@ export interface FakeApp {
   restart(): Promise<void>;
   /** Same port, new token, rewrite api_token (old clients get 401). */
   rotateToken(): void;
-  setCdpEndpoint(url: string): void;
+  /** Endpoint returned by `start`; with `profileId`, only for that profile (overrides the default). */
+  setCdpEndpoint(url: string, profileId?: string): void;
   close(): Promise<void>;
 }
 
@@ -92,6 +93,7 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
   let token = newToken();
   let port = 0;
   let cdpEndpoint = opts.cdpEndpoint ?? 'http://127.0.0.1:9222';
+  const cdpEndpoints = new Map<string, string>();
   const profiles = (opts.profiles ?? DEFAULT_PROFILES).map((p) => ({ ...p }));
   const requests: Req[] = [];
   const overrides: Override[] = [];
@@ -161,7 +163,7 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
       if (action === 'start' && method === 'POST') {
         prof.running = true;
         return send(res, 200, {
-          cdpReady: true, cdpEndpoint, kernelBuild: 5, chromiumVersion: '152.0.7977.140', warnings: [],
+          cdpReady: true, cdpEndpoint: cdpEndpoints.get(id) ?? cdpEndpoint, kernelBuild: 5, chromiumVersion: '152.0.7977.140', warnings: [],
         });
       }
       if (action === 'baseline') {
@@ -252,7 +254,10 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
       token = newToken();
       writeDiscovery();
     },
-    setCdpEndpoint(url) { cdpEndpoint = url; },
+    setCdpEndpoint(url, profileId) {
+      if (profileId === undefined) cdpEndpoint = url;
+      else cdpEndpoints.set(profileId, url);
+    },
     async close() {
       await shut();
       rmSync(dir, { recursive: true, force: true });
