@@ -5,19 +5,31 @@ import { AgilelynxError, hintFor } from './errors.js';
 
 const APP_ID = 'dev.agilelynx.desktop';
 
+let platformOverride: NodeJS.Platform | undefined;
+
+/**
+ * Test seam for this package's own tests only (a platform without a default app data directory
+ * cannot be had otherwise on a macOS or Windows dev machine). Not exported from the package entry
+ * points, so `@agilelynx/playwright` users cannot reach it; `undefined` restores the real platform.
+ */
+export function setPlatformForTesting(p: NodeJS.Platform | undefined): void {
+  platformOverride = p;
+}
+
 /** App data directory: option > env AGILELYNX_APP_DATA_DIR > per-platform default. */
 export function resolveAppDataDir(opt?: string): string {
   if (opt) return opt;
   const env = process.env['AGILELYNX_APP_DATA_DIR'];
   if (env) return env;
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', APP_ID);
-  if (process.platform === 'win32') {
+  const platform = platformOverride ?? process.platform;
+  if (platform === 'darwin') return join(homedir(), 'Library', 'Application Support', APP_ID);
+  if (platform === 'win32') {
     const appdata = process.env['APPDATA'];
     if (appdata) return join(appdata, APP_ID);
   }
   throw new AgilelynxError(
     'unsupported_platform',
-    `当前平台（${process.platform}）没有默认的应用数据目录`,
+    `当前平台（${platform}）没有默认的应用数据目录`,
     hintFor('unsupported_platform'),
   );
 }

@@ -96,7 +96,11 @@ export interface LicenseStatus {
   deviceStatus: string | null;
 }
 
-const REQUEST_TIMEOUT_MS = 120_000;
+/**
+ * Per-request timeout. Kept well under the worker setup timeout (session.ts): a hung `start`
+ * must time out and still leave room for the `stop` sent while cleaning up.
+ */
+export const REQUEST_TIMEOUT_MS = 50_000;
 
 function isConnRefused(err: unknown): boolean {
   const seen = new Set<unknown>();
@@ -114,26 +118,44 @@ function isConnRefused(err: unknown): boolean {
 const notRunning = (why: string): AgilelynxError =>
   new AgilelynxError('app_not_running', `无法连接 Agilelynx 应用（${why}）`, hintFor('app_not_running'));
 
+/** The app took the connection but never answered: not a missing app, so never a fallback case. */
+const timedOut = (method: string, path: string, ms: number): AgilelynxError =>
+  new AgilelynxError('app_timeout', `Agilelynx 应用在 ${Math.round(ms / 1000)} 秒内没有响应 ${method} ${path}`, hintFor('app_timeout'));
+
+const isTimeout = (err: unknown): boolean => err instanceof Error && err.name === 'TimeoutError';
+
 /** REST client for the local app API. The token is held in a private field only. */
 export class AppClient {
   readonly #dir: string;
+  readonly #timeoutMs: number;
   #port: number;
   #token: string;
 
-  private constructor(dir: string, port: number, token: string) {
+  private constructor(dir: string, port: number, token: string, timeoutMs: number) {
     this.#dir = dir;
     this.#port = port;
     this.#token = token;
+    this.#timeoutMs = timeoutMs;
   }
 
-  static async connect(dir: string): Promise<AppClient> {
+  /** `opts.timeoutMs` is for this package's own tests; it defaults to REQUEST_TIMEOUT_MS. */
+  static async connect(dir: string, opts: { timeoutMs?: number } = {}): Promise<AppClient> {
     const { port, token } = await readDiscovery(dir);
-    const client = new AppClient(dir, port, token);
-    const st = await client.status();
-    if (!(st.apiVersion >= 2)) {
+    const client = new AppClient(dir, port, token, opts.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    const st: unknown = await client.status();
+    // A 200 that is not a JSON object is some other program on a port the app no longer holds.
+    if (st === null || typeof st !== 'object' || Array.isArray(st)) {
+      throw new AgilelynxError(
+        'app_not_running',
+        `api_port 指向的端口上不是 Agilelynx 应用（GET /status 的响应不是 JSON 对象）`,
+        '发现文件可能已过期：重启应用',
+      );
+    }
+    const { apiVersion } = st as { apiVersion?: unknown };
+    if (!(typeof apiVersion === 'number' && apiVersion >= 2)) {
       throw new AgilelynxError(
         'app_too_old',
-        `应用的本地 API 版本过低（apiVersion ${st.apiVersion}，需要 2 或更高）`,
+        `应用的本地 API 版本过低（apiVersion ${String(apiVersion)}，需要 2 或更高）`,
         hintFor('app_too_old'),
       );
     }
@@ -186,7 +208,7 @@ export class AppClient {
       headers['content-type'] = 'application/json';
       payload = JSON.stringify(body);
     }
-    const init: RequestInit = { method, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
+    const init: RequestInit = { method, headers, signal: AbortSignal.timeout(this.#timeoutMs) };
     if (payload !== undefined) init.body = payload;
     return fetch(`http://127.0.0.1:${this.#port}/api/v1${path}`, init);
   }
@@ -208,9 +230,8 @@ export class AppClient {
       try {
         res = await this.#once(method, path, body, auth);
       } catch (err) {
-        if (!isConnRefused(err)) {
-          throw notRunning(err instanceof Error && err.name === 'TimeoutError' ? '请求超时' : '连接失败');
-        }
+        if (isTimeout(err)) throw timedOut(method, path, this.#timeoutMs);
+        if (!isConnRefused(err)) throw notRunning('连接失败');
         if (attempt === 1) throw notRunning('连接被拒绝');
         await this.#reload(); // throws app_not_running when files are gone
         continue;
@@ -224,7 +245,14 @@ export class AppClient {
     }
     const r = res!;
     if (r.status === 204) return undefined as T;
-    const text = await r.text();
+    let text: string;
+    try {
+      text = await r.text();
+    } catch (err) {
+      // The same timeout signal covers a body that stalls after the headers.
+      if (isTimeout(err)) throw timedOut(method, path, this.#timeoutMs);
+      throw notRunning('连接中断');
+    }
     let parsed: unknown;
     try {
       parsed = text.length > 0 ? JSON.parse(text) : undefined;

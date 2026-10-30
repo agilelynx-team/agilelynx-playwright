@@ -34,6 +34,8 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
   switch (code) {
     case 'app_not_running':
       return "打开 Agilelynx 应用；或设 fallback: 'playwright'";
+    case 'app_timeout':
+      return '应用无响应：详情见应用日志';
     case 'unauthorized':
       return '应用已重启？重跑测试';
     case 'app_too_old':

@@ -17,12 +17,18 @@ export default defineConfig<AgilelynxOptions>({
     { name: 'basic', testDir: './projects/basic', fullyParallel: true },
     { name: 'crash', testDir: './projects/crash' },
     { name: 'failing', testDir: './projects/failing' },
-    // Same specs as basic, with Playwright's own tracing on (ruling R8: native tracing wins).
     {
       name: 'fallback',
       testDir: './projects/fallback',
       use: { agilelynx: { envSpec: './not-used.env.json', headless: true, fallback: 'playwright' } },
     },
+    // agilelynx.headless unset on purpose: the fallback browser follows Playwright's own `headless`.
+    {
+      name: 'fallback-platform',
+      testDir: './projects/fallback-platform',
+      use: { agilelynx: { envSpec: './not-used.env.json', fallback: 'playwright' } },
+    },
+    // Same specs as basic, with Playwright's own tracing on (ruling R8: native tracing wins).
     { name: 'native-trace', testDir: './projects/basic', fullyParallel: true, use: { trace: 'on' } },
     // freshStorage scenarios (test/e2e/fresh-storage.spec.ts); site origins arrive via FIXTURE_LOCAL / FIXTURE_OTHER.
     {

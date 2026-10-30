@@ -7,7 +7,7 @@ import { AppClient, type StorageState } from './client.js';
 import { readDiscovery, resolveAppDataDir } from './discovery.js';
 import { loadEnvSpec, type EnvSpec } from './env-spec.js';
 import { AgilelynxError, hintFor } from './errors.js';
-import { connectDefaultContext, startBodyFor, startProfile } from './session.js';
+import { connectDefaultContext, startBodyFor, startProfileReady } from './session.js';
 
 export interface CliIO {
   stdin: NodeJS.ReadableStream;
@@ -87,15 +87,24 @@ async function baselineSave(args: string[], io: CliIO): Promise<number> {
     );
   }
 
+  const stop = async (): Promise<void> => {
+    try {
+      await client.stop(profile.id);
+    } catch (e) {
+      io.stderr.write(`[agilelynx] 停止 Profile「${profile.name}」失败：${errMsg(e)}\n`);
+    }
+  };
+
+  // Same start as a worker session, including the cdpReady:false stop-and-retry.
   let started;
   try {
-    started = await startProfile(client, profile.id, startBodyFor(spec, false), spec);
+    started = await startProfileReady(client, profile, startBodyFor(spec, false), spec, stop);
   } catch (e) {
     if (e instanceof AgilelynxError && e.code === 'profile_busy') e.hint = '请先关闭该身份的手工窗口';
     throw e;
   }
 
-  // From here on the profile may be running: every exit goes through cleanup.
+  // From here on the profile is running: every exit goes through cleanup.
   let browser: { close(): Promise<void> } | undefined;
   const cleanup = async (): Promise<void> => {
     try {
@@ -103,16 +112,9 @@ async function baselineSave(args: string[], io: CliIO): Promise<number> {
     } catch (e) {
       io.stderr.write(`[agilelynx] 断开 CDP 连接失败：${errMsg(e)}\n`);
     }
-    try {
-      await client.stop(profile.id);
-    } catch (e) {
-      io.stderr.write(`[agilelynx] 停止 Profile「${profile.name}」失败：${errMsg(e)}\n`);
-    }
+    await stop();
   };
   try {
-    if (!started.cdpEndpoint) {
-      throw new AgilelynxError('internal', `Profile「${profile.name}」启动后没有 CDP 端点`, hintFor('internal'));
-    }
     for (const w of started.warnings ?? []) io.stderr.write(`[agilelynx] ${w}\n`);
     const attached = await connectDefaultContext(started.cdpEndpoint, spec.kernelMajor);
     browser = attached.browser;

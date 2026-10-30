@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { AgilelynxError } from './errors.js';
 import { wrapGotoWithBaseUrl } from './layers.js';
 import { resetCounters, type MetaBody } from './meta.js';
-import { openWorkerSession, warn, type AgilelynxConfig, type WorkerSession } from './session.js';
+import { openWorkerSession, warn, WORKER_SETUP_TIMEOUT_MS, type AgilelynxConfig, type WorkerSession } from './session.js';
 
 export { AgilelynxError, hintFor } from './errors.js';
 export type { EnvSpec } from './env-spec.js';
@@ -66,7 +66,7 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
   agilelynx: [{ envSpec: '' }, { scope: 'worker', option: true }],
 
   agilelynxSession: [
-    async ({ agilelynx }, use, workerInfo) => {
+    async ({ agilelynx, headless }, use, workerInfo) => {
       // Ruling R8: Playwright's own use.trace records this context too and starts first, so it wins.
       const userTrace = (workerInfo.project.use as { trace?: unknown }).trace;
       const nativeMode = typeof userTrace === 'string' ? userTrace : (userTrace as { mode?: string } | undefined)?.mode;
@@ -78,7 +78,7 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
       const configDir = configFile ? dirname(configFile) : process.cwd();
       let session: WorkerSession;
       try {
-        session = await openWorkerSession(agilelynx, workerInfo.parallelIndex, configDir);
+        session = await openWorkerSession(agilelynx, workerInfo.parallelIndex, configDir, headless);
       } catch (e) {
         warnHint(e);
         throw e;
@@ -89,7 +89,7 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
         await session.close();
       }
     },
-    { scope: 'worker', timeout: 120_000 },
+    { scope: 'worker', timeout: WORKER_SETUP_TIMEOUT_MS },
   ],
 
   // The identity is a persistent context reached over CDP; there is no Browser to hand out.

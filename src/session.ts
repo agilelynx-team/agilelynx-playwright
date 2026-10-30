@@ -45,6 +45,20 @@ export interface WorkerSession {
   close(): Promise<void>;
 }
 
+/** Timeout of the worker fixture that opens the session (index.ts); REST requests stay well under it. */
+export const WORKER_SETUP_TIMEOUT_MS = 120_000;
+
+/**
+ * Codes that mean "no usable app or kernel here", the only ones `fallback: 'playwright'` covers
+ * (package spec §3.4). An app that answers slowly (`app_timeout`), ticket and Profile errors are
+ * real problems the user has to see.
+ */
+const FALLBACK_CODES: ReadonlySet<string> = new Set(['app_not_running', 'kernel_missing', 'unsupported_platform']);
+
+export function fallbackEligible(e: unknown): boolean {
+  return e instanceof AgilelynxError && FALLBACK_CODES.has(e.code);
+}
+
 export function warn(msg: string): void {
   console.warn(`[agilelynx] ${msg}`);
 }
@@ -117,7 +131,7 @@ export async function connectDefaultContext(
   }
 }
 
-export async function startProfile(client: AppClient, id: string, body: StartBody, spec: EnvSpec): Promise<StartResult> {
+async function startProfile(client: AppClient, id: string, body: StartBody, spec: EnvSpec): Promise<StartResult> {
   try {
     return await client.start(id, body);
   } catch (e) {
@@ -128,20 +142,53 @@ export async function startProfile(client: AppClient, id: string, body: StartBod
   }
 }
 
-/** Per-worker session, package spec §3.1–§3.2. */
+/**
+ * Start a Profile until its CDP endpoint is ready (package spec §3.2 step 2): on `cdpReady:false`
+ * stop it and start once more. When the first `start` fails nothing is running and nothing is
+ * stopped; once it has succeeded, any later failure calls `stop` (which must not throw) before
+ * rethrowing, so the caller only owns cleanup after this returns. Used by worker sessions and by
+ * `agilelynx baseline save`.
+ */
+export async function startProfileReady(
+  client: AppClient,
+  profile: { id: string; name: string },
+  body: StartBody,
+  spec: EnvSpec,
+  stop: () => Promise<void>,
+): Promise<StartResult & { cdpEndpoint: string }> {
+  let started = await startProfile(client, profile.id, body, spec);
+  try {
+    if (!started.cdpReady) {
+      await client.stop(profile.id);
+      started = await startProfile(client, profile.id, body, spec);
+    }
+    if (!started.cdpReady || !started.cdpEndpoint) {
+      throw new AgilelynxError('internal', `Profile「${profile.name}」启动后 CDP 仍未就绪（已重试一次）`, hintFor('internal'));
+    }
+    return { ...started, cdpEndpoint: started.cdpEndpoint };
+  } catch (e) {
+    await stop();
+    throw e;
+  }
+}
+
+/**
+ * Per-worker session, package spec §3.1–§3.2. `playwrightHeadless` is Playwright's own `headless`
+ * option: the fallback browser uses it when `agilelynx.headless` is unset, so a CI machine without
+ * a display (the usual place the app is missing) still runs.
+ */
 export async function openWorkerSession(
   opts: AgilelynxConfig,
   parallelIndex: number,
   configDir: string,
+  playwrightHeadless = true,
 ): Promise<WorkerSession> {
   try {
     return await openAgilelynxSession(opts, parallelIndex, configDir);
   } catch (e) {
-    // Only "no usable app / kernel" falls back; ticket and profile errors are real problems.
-    const eligible = e instanceof AgilelynxError && (e.code === 'app_not_running' || e.code === 'kernel_missing');
-    if (opts.fallback !== 'playwright' || !eligible) throw e;
+    if (opts.fallback !== 'playwright' || !fallbackEligible(e)) throw e;
     const { spec, absPath } = await loadEnvSpec(envSpecArg(opts), configDir);
-    return openFallbackSession(spec, absPath, opts.headless ?? false);
+    return openFallbackSession(spec, absPath, opts.headless ?? playwrightHeadless);
   }
 }
 
@@ -184,8 +231,6 @@ async function openAgilelynxSession(
 
   const body = startBodyFor(spec, opts.headless ?? false);
 
-  let started = await startProfile(client, profile.id, body, spec);
-
   const stop = async (): Promise<void> => {
     try {
       await client.stop(profile.id);
@@ -193,6 +238,8 @@ async function openAgilelynxSession(
       warn(`停止 Profile「${profileName}」失败：${errMsg(e)}`);
     }
   };
+
+  const started = await startProfileReady(client, profile, body, spec, stop);
 
   let browser: Browser | undefined;
   const close = async (): Promise<void> => {
@@ -204,15 +251,8 @@ async function openAgilelynxSession(
     await stop();
   };
 
-  // From here on the profile may be running: every failure goes through close().
+  // From here on the profile is running: every failure goes through close().
   try {
-    if (!started.cdpReady) {
-      await client.stop(profile.id);
-      started = await startProfile(client, profile.id, body, spec);
-    }
-    if (!started.cdpReady || !started.cdpEndpoint) {
-      throw new AgilelynxError('internal', `Profile「${profileName}」启动后 CDP 仍未就绪（已重试一次）`, hintFor('internal'));
-    }
     for (const w of started.warnings ?? []) warn(w);
 
     const baseline = opts.freshStorage ? await fetchBaseline(client, profile.id, absPath, profileName) : undefined;

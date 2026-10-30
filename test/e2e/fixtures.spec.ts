@@ -1,9 +1,9 @@
 // Drives child `playwright test -c fixtures.config.ts` runs against a fake app and real CDP endpoints
 // (ruling R5): scenarios that need their own workers, a failing run or a crashed worker.
 import { test, expect, chromium } from '@playwright/test';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeApp, type FakeApp } from '../fake-app.js';
 import { startCdpBrowser, type CdpBrowser } from '../cdp-browser.js';
@@ -300,6 +300,48 @@ test('profile_busy never falls back', async () => {
   expect(run.code).toBe(1);
   expect(run.out).not.toContain(WARNING);
   expect(run.results.some((r) => r.status === 'passed')).toBe(false);
+});
+
+/** Playwright's browser cache root, so a child with another HOME still finds the browsers. */
+function browsersPath(): string {
+  let d = chromium.executablePath();
+  while (!/^chromium-\d+$/.test(basename(d))) {
+    const up = dirname(d);
+    if (up === d) throw new Error(`no chromium-<rev> directory above ${chromium.executablePath()}`);
+    d = up;
+  }
+  return dirname(d);
+}
+
+test('unsupported platform + fallback=playwright runs headless with warning', async () => {
+  // The child pretends to be Linux (setPlatformForTesting) with AGILELYNX_APP_DATA_DIR unset. A
+  // decoy: the real per-OS default directories (under a temp HOME / APPDATA) point at the fake
+  // app, so if the platform seam did not reach the session it would start a Profile instead.
+  const home = mkdtempSync(join(tmpdir(), 'agilelynx-home-'));
+  try {
+    const appData = join(home, 'AppData', 'Roaming');
+    for (const d of [join(home, 'Library', 'Application Support', 'dev.agilelynx.desktop'), join(appData, 'dev.agilelynx.desktop')]) {
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, 'api_port'), String(fake.port));
+      writeFileSync(join(d, 'api_token'), fake.token);
+    }
+    const run = await runChild('fallback-platform', writeSpec(fbSpec()), 1, {
+      AGILELYNX_APP_DATA_DIR: '',
+      HOME: home,
+      USERPROFILE: home,
+      APPDATA: appData,
+      PLAYWRIGHT_BROWSERS_PATH: browsersPath(),
+    });
+    expect(run.code, run.out).toBe(0);
+    expect(run.results).toHaveLength(1);
+    expect(run.results[0]!.status, run.out).toBe('passed');
+    expect(run.out.split(WARNING).length - 1).toBe(1);
+    expect(run.out).not.toContain('unsupported_platform：');
+    expect(meta(run.results[0]!)).toMatchObject({ mode: 'fallback', project: 'fallback-platform' });
+    expect(fake.requests).toHaveLength(0);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('fallback=error throws app_not_running with hint', async () => {

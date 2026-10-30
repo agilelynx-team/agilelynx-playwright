@@ -1,11 +1,14 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AppClient } from '../../src/client.js';
+import { AppClient, REQUEST_TIMEOUT_MS } from '../../src/client.js';
 import { readDiscovery, resolveAppDataDir } from '../../src/discovery.js';
 import { AgilelynxError, hintFor } from '../../src/errors.js';
+import { WORKER_SETUP_TIMEOUT_MS } from '../../src/session.js';
 import { startFakeApp, type FakeApp } from '../fake-app.js';
 
 let fake: FakeApp;
@@ -223,4 +226,82 @@ describe('token hygiene', () => {
       expect(blob).not.toContain('Bearer');
     }
   });
+});
+
+/** A bare HTTP server with discovery files: for responses the fake app cannot produce. */
+async function rawApp(handler: (req: IncomingMessage, res: ServerResponse) => void) {
+  const server = createServer(handler);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const dir = mkdtempSync(join(tmpdir(), 'agilelynx-raw-'));
+  writeFileSync(join(dir, 'api_port'), String((server.address() as AddressInfo).port));
+  writeFileSync(join(dir, 'api_token'), 'raw-token');
+  let hits = 0;
+  server.on('request', () => hits++);
+  return {
+    dir,
+    hits: () => hits,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+describe('request timeout', () => {
+  it('a hung request -> app_timeout (not fallback-eligible), not retried', async () => {
+    const app = await rawApp((req, res) => {
+      if (req.url === '/api/v1/status') res.writeHead(200, { 'content-type': 'application/json' }).end('{"version":"x","apiVersion":2}');
+      // anything else: never answered
+    });
+    try {
+      const c = await AppClient.connect(app.dir, { timeoutMs: 200 });
+      const e = await code(c.start('p-a', { headless: true, runtime: {} }));
+      expect(e).toBeInstanceOf(AgilelynxError);
+      expect(e.code).toBe('app_timeout');
+      expect(e.hint).toBe('应用无响应：详情见应用日志');
+      expect(app.hits()).toBe(2); // /status + one start, no retry
+    } finally {
+      await app.close();
+    }
+  });
+  it('connection refused (discovery files still there) stays app_not_running', async () => {
+    const server = createServer();
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+    await new Promise((r) => server.close(r));
+    const dir = mkdtempSync(join(tmpdir(), 'agilelynx-refused-'));
+    try {
+      writeFileSync(join(dir, 'api_port'), String(port));
+      writeFileSync(join(dir, 'api_token'), 'x');
+      const e = await code(AppClient.connect(dir, { timeoutMs: 200 }));
+      expect(e.code).toBe('app_not_running');
+      expect(e.message).toContain('连接被拒绝');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('request timeout leaves room for start + stop inside the worker setup timeout', () => {
+    // A hung start times out, then close() sends stop, which may hang as long: both must fit.
+    expect(2 * REQUEST_TIMEOUT_MS).toBeLessThan(WORKER_SETUP_TIMEOUT_MS);
+  });
+  it('hintFor app_timeout', () => {
+    expect(hintFor('app_timeout')).toBe('应用无响应：详情见应用日志');
+  });
+});
+
+describe('/status 200 with an unusable body', () => {
+  for (const [label, body] of [['empty', ''], ['non-JSON', '<html>hello</html>'], ['JSON but not an object', '"ok"']] as const) {
+    it(`${label} -> app_not_running with a stale-discovery hint`, async () => {
+      const app = await rawApp((_req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(body));
+      try {
+        const e = await code(AppClient.connect(app.dir));
+        expect(e).toBeInstanceOf(AgilelynxError);
+        expect(e.code).toBe('app_not_running');
+        expect(e.hint).toBe('发现文件可能已过期：重启应用');
+      } finally {
+        await app.close();
+      }
+    });
+  }
 });

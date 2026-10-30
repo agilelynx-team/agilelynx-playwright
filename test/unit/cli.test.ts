@@ -103,6 +103,37 @@ describe('agilelynx baseline save', () => {
     expect(all).not.toContain(fake.token);
   });
 
+  it('cdpReady:false stops and starts once more, like a worker session', async () => {
+    fake.respond('POST', '/profiles/:id/start', 200,
+      { cdpReady: false, kernelBuild: 5, chromiumVersion: '152.0.7977.140', warnings: [] }, { times: 1 });
+    const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+    expect(await r.done, r.err()).toBe(0);
+    expect(calls()).toEqual([
+      'GET /profiles',
+      'POST /profiles/p-a/start',
+      'POST /profiles/p-a/stop',
+      'POST /profiles/p-a/start',
+      'PUT /profiles/p-a/baseline',
+      'POST /profiles/p-a/stop',
+    ]);
+  });
+
+  it('cdpReady:false twice fails and leaves the profile stopped', async () => {
+    fake.respond('POST', '/profiles/:id/start', 200,
+      { cdpReady: false, kernelBuild: 5, chromiumVersion: '152.0.7977.140', warnings: [] }, { times: 2 });
+    const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+    expect(await r.done).toBe(1);
+    expect(r.err()).toContain('CDP 仍未就绪（已重试一次）');
+    expect(calls()).toEqual([
+      'GET /profiles',
+      'POST /profiles/p-a/start',
+      'POST /profiles/p-a/stop',
+      'POST /profiles/p-a/start',
+      'POST /profiles/p-a/stop',
+    ]);
+    expect(fake.baselines.size).toBe(0);
+  });
+
   it('profile_busy tells the user to close the manual window', async () => {
     fake.respond('POST', '/profiles/:id/start', 409, { error: { code: 'profile_busy', message: '档案已被占用' } });
     const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
