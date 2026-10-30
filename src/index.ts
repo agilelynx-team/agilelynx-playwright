@@ -1,7 +1,7 @@
 import { test as base, expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import { dirname } from 'node:path';
 import { AgilelynxError } from './errors.js';
-import { wrapGotoWithBaseUrl } from './layers.js';
+import { wrapGoto } from './layers.js';
 import { resetCounters, type MetaBody } from './meta.js';
 import { openWorkerSession, warn, WORKER_SETUP_TIMEOUT_MS, type AgilelynxConfig, type WorkerSession } from './session.js';
 
@@ -132,7 +132,9 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
     const page: Page = await context.newPage();
     try {
       await agilelynxSession.replay(page);
-      if (agilelynxSession.mode === 'agilelynx') wrapGotoWithBaseUrl(page, agilelynxSession.spec.baseUrl);
+      // Always wrapped (first-goto ERR_ABORTED retry); baseUrl only in agilelynx mode, fallback has
+      // Playwright's native baseURL.
+      wrapGoto(page, agilelynxSession.mode === 'agilelynx' ? agilelynxSession.spec.baseUrl : undefined);
       await use(page);
     } finally {
       if (failed(testInfo) && !page.isClosed()) {

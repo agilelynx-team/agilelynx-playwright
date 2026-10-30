@@ -54,10 +54,41 @@ export function installPageReplay(ctx: BrowserContext, spec: EnvSpec): (page: Pa
   return replay;
 }
 
-/** Make relative `page.goto` URLs resolve against `baseUrl`, on this page instance only. */
-export function wrapGotoWithBaseUrl(page: Page, baseUrl?: string): void {
-  if (!baseUrl) return;
+const ABSOLUTE_URL = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/** Retry a page's first goto: only for net::ERR_ABORTED, still on about:blank, and no download began. */
+function retryFirstGoto(err: unknown, url: string, downloaded: boolean): boolean {
+  return !downloaded && url === 'about:blank' && /net::ERR_ABORTED/.test(err instanceof Error ? err.message : String(err));
+}
+
+/**
+ * Wrap `page.goto` on a fixture-created page (this instance only):
+ * - relative URLs resolve against `baseUrl` when one is given, otherwise URLs pass through as is;
+ * - the page's first goto is retried once on net::ERR_ABORTED (a Windows flake on the first
+ *   navigation of a page opened over CDP), but only while the page is still on about:blank and no
+ *   `download` fired during that goto: Chromium reports a download as ERR_ABORTED too.
+ */
+export function wrapGoto(page: Page, baseUrl?: string): void {
   const orig = page.goto.bind(page);
-  page.goto = ((url: string, options?: Parameters<Page['goto']>[1]) =>
-    orig(/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) ? url : new URL(url, baseUrl).toString(), options)) as Page['goto'];
+  let first = true;
+  page.goto = (async (url: string, options?: Parameters<Page['goto']>[1]) => {
+    const target = baseUrl && !ABSOLUTE_URL.test(url) ? new URL(url, baseUrl).toString() : url;
+    if (!first) return orig(target, options);
+    first = false;
+    let downloaded = false;
+    const onDownload = (): void => {
+      downloaded = true;
+    };
+    page.on('download', onDownload);
+    try {
+      try {
+        return await orig(target, options);
+      } catch (e) {
+        if (!retryFirstGoto(e, page.url(), downloaded)) throw e;
+      }
+      return await orig(target, options);
+    } finally {
+      page.off('download', onDownload);
+    }
+  }) as Page['goto'];
 }

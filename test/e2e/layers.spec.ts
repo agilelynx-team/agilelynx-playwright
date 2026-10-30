@@ -1,7 +1,7 @@
 import { test, expect, chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { applyContextLayer, installPageReplay, wrapGotoWithBaseUrl } from '../../src/layers.js';
+import { applyContextLayer, installPageReplay, wrapGoto } from '../../src/layers.js';
 import type { EnvSpec } from '../../src/env-spec.js';
 import { startCdpBrowser, type CdpBrowser } from '../cdp-browser.js';
 
@@ -91,6 +91,29 @@ test('replay runs once per page', async () => {
   }
 });
 
+test('popup from target=_blank is replayed exactly once (Review Focus 3)', async () => {
+  // locale + geolocation make replay open a CDP session, so counting sessions per page counts replays.
+  const opened: Page[] = [];
+  const orig = ctx.newCDPSession.bind(ctx);
+  ctx.newCDPSession = ((p: Page) => { opened.push(p); return orig(p); }) as typeof ctx.newCDPSession;
+  try {
+    const spec: EnvSpec = { ...base, viewport: { width: 500, height: 400 }, locale: 'ja-JP', geolocation: { latitude: 35.68, longitude: 139.69 } };
+    const { page, replay } = await fresh(spec);
+    await page.goto(`${origin}/popup`);
+    // The context 'page' listener starts the popup's replay; the fixture-style awaits must join it.
+    const [popup] = await Promise.all([ctx.waitForEvent('page'), page.click('#l')]);
+    await Promise.all([replay(popup), replay(popup)]);
+    await popup.waitForLoadState();
+    await replay(popup);
+    expect(opened.filter((p) => p === popup)).toHaveLength(1);
+    expect(opened.filter((p) => p === page)).toHaveLength(1);
+    expect(popup.viewportSize()).toEqual({ width: 500, height: 400 });
+    expect(await popup.evaluate(() => Intl.DateTimeFormat().resolvedOptions().locale)).toBe('ja-JP');
+  } finally {
+    ctx.newCDPSession = orig;
+  }
+});
+
 test('geolocation override visible to navigator.geolocation', async () => {
   const spec: EnvSpec = { ...base, baseUrl: origin, permissions: ['geolocation'], geolocation: { latitude: 35.68, longitude: 139.69, accuracy: 10 } };
   await applyContextLayer(ctx, spec);
@@ -104,13 +127,13 @@ test('geolocation override visible to navigator.geolocation', async () => {
 
 test('relative goto uses baseUrl, absolute untouched', async () => {
   const page = await ctx.newPage();
-  wrapGotoWithBaseUrl(page, origin);
+  wrapGoto(page, origin);
   await page.goto('/rel');
   expect(page.url()).toBe(`${origin}/rel`);
   await page.goto(`${origin}/abs`);
   expect(page.url()).toBe(`${origin}/abs`);
   const other = await ctx.newPage();
-  wrapGotoWithBaseUrl(other, undefined);
+  wrapGoto(other, undefined);
   await expect(other.goto('/x')).rejects.toThrow();
   await other.goto('about:blank');
   expect(other.url()).toBe('about:blank');
