@@ -1,0 +1,565 @@
+[
+  {
+    "name": "valid minimal",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": true
+  },
+  {
+    "name": "valid full",
+    "input": {
+      "$schema": "./env-spec.schema.json",
+      "version": 1,
+      "name": "checkout-ja",
+      "kernelMajor": 130,
+      "profiles": [
+        "alice",
+        "bob"
+      ],
+      "timezoneId": "Asia/Tokyo",
+      "locale": "ja-JP",
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "colorScheme": "dark",
+      "reducedMotion": "no-preference",
+      "geolocation": {
+        "latitude": 35.68,
+        "longitude": 139.69,
+        "accuracy": 10
+      },
+      "baseUrl": "https://example.test",
+      "permissions": [
+        "geolocation",
+        "notifications"
+      ],
+      "offline": false,
+      "extraHttpHeaders": {
+        "X-Env": "qa"
+      }
+    },
+    "ok": true
+  },
+  {
+    "name": "rejected userAgent",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "userAgent": "x"
+    },
+    "ok": false,
+    "errorKey": "userAgent",
+    "errorKind": "rejected"
+  },
+  {
+    "name": "rejected executablePath",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "executablePath": "/x"
+    },
+    "ok": false,
+    "errorKey": "executablePath",
+    "errorKind": "rejected"
+  },
+  {
+    "name": "rejected channel",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "channel": "chrome"
+    },
+    "ok": false,
+    "errorKey": "channel",
+    "errorKind": "rejected"
+  },
+  {
+    "name": "rejected storageState",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "storageState": "s.json"
+    },
+    "ok": false,
+    "errorKey": "storageState",
+    "errorKind": "rejected"
+  },
+  {
+    "name": "rejected proxy",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "proxy": "http://p"
+    },
+    "ok": false,
+    "errorKey": "proxy",
+    "errorKind": "rejected"
+  },
+  {
+    "name": "rejected httpCredentials",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "httpCredentials": {
+        "username": "u",
+        "password": "p"
+      }
+    },
+    "ok": false,
+    "errorKey": "httpCredentials",
+    "errorKind": "rejected"
+  },
+  {
+    "name": "unknown key",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "fingerprint": {
+        "a": 1
+      }
+    },
+    "ok": false,
+    "errorKey": "fingerprint",
+    "errorKind": "unknown"
+  },
+  {
+    "name": "missing name",
+    "input": {
+      "version": 1,
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "name",
+    "errorKind": "missing"
+  },
+  {
+    "name": "missing version",
+    "input": {
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "version",
+    "errorKind": "missing"
+  },
+  {
+    "name": "version 2",
+    "input": {
+      "version": 2,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "version",
+    "errorKind": "version"
+  },
+  {
+    "name": "name wrong type",
+    "input": {
+      "version": 1,
+      "name": 5,
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "name",
+    "errorKind": "type"
+  },
+  {
+    "name": "name too long",
+    "input": {
+      "version": 1,
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "name",
+    "errorKind": "range"
+  },
+  {
+    "name": "kernelMajor zero",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 0,
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "kernelMajor",
+    "errorKind": "range"
+  },
+  {
+    "name": "empty profiles",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": []
+    },
+    "ok": false,
+    "errorKey": "profiles",
+    "errorKind": "range"
+  },
+  {
+    "name": "duplicate profile",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a",
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "profiles",
+    "errorKind": "range"
+  },
+  {
+    "name": "bad locale",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "locale": "en_US"
+    },
+    "ok": false,
+    "errorKey": "locale",
+    "errorKind": "range"
+  },
+  {
+    "name": "bad timezone",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "timezoneId": "Tokyo Standard"
+    },
+    "ok": false,
+    "errorKey": "timezoneId",
+    "errorKind": "range"
+  },
+  {
+    "name": "bad viewport",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "viewport": {
+        "width": 0,
+        "height": 720
+      }
+    },
+    "ok": false,
+    "errorKey": "viewport",
+    "errorKind": "range"
+  },
+  {
+    "name": "bad latitude",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "geolocation": {
+        "latitude": 91,
+        "longitude": 0
+      }
+    },
+    "ok": false,
+    "errorKey": "geolocation",
+    "errorKind": "range"
+  },
+  {
+    "name": "bad baseUrl",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "baseUrl": "ftp://x"
+    },
+    "ok": false,
+    "errorKey": "baseUrl",
+    "errorKind": "range"
+  },
+  {
+    "name": "bad colorScheme",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "colorScheme": "blue"
+    },
+    "ok": false,
+    "errorKey": "colorScheme",
+    "errorKind": "type"
+  },
+  {
+    "name": "not json",
+    "input": "{nope",
+    "ok": false,
+    "errorKind": "json"
+  },
+  {
+    "name": "viewport unknown nested key",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "viewport": {
+        "width": 1,
+        "height": 1,
+        "foo": 1
+      }
+    },
+    "ok": false,
+    "errorKey": "viewport",
+    "errorKind": "unknown"
+  },
+  {
+    "name": "geolocation unknown nested key",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "geolocation": {
+        "latitude": 0,
+        "longitude": 0,
+        "foo": 1
+      }
+    },
+    "ok": false,
+    "errorKey": "geolocation",
+    "errorKind": "unknown"
+  },
+  {
+    "name": "negative accuracy",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "geolocation": {
+        "latitude": 0,
+        "longitude": 0,
+        "accuracy": -1
+      }
+    },
+    "ok": false,
+    "errorKey": "geolocation",
+    "errorKind": "range"
+  },
+  {
+    "name": "schema not string",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "$schema": 5
+    },
+    "ok": false,
+    "errorKey": "$schema",
+    "errorKind": "type"
+  },
+  {
+    "name": "kernelMajor string",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": "130",
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "kernelMajor",
+    "errorKind": "type"
+  },
+  {
+    "name": "kernelMajor negative",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": -1,
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "kernelMajor",
+    "errorKind": "range"
+  },
+  {
+    "name": "kernelMajor float",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 1.5,
+      "profiles": [
+        "a"
+      ]
+    },
+    "ok": false,
+    "errorKey": "kernelMajor",
+    "errorKind": "type"
+  },
+  {
+    "name": "profiles not array",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": "a"
+    },
+    "ok": false,
+    "errorKey": "profiles",
+    "errorKind": "type"
+  },
+  {
+    "name": "profile item not string",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        1
+      ]
+    },
+    "ok": false,
+    "errorKey": "profiles",
+    "errorKind": "type"
+  },
+  {
+    "name": "viewport not object",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "viewport": 5
+    },
+    "ok": false,
+    "errorKey": "viewport",
+    "errorKind": "type"
+  },
+  {
+    "name": "offline not bool",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "offline": "yes"
+    },
+    "ok": false,
+    "errorKey": "offline",
+    "errorKind": "type"
+  },
+  {
+    "name": "headers value not string",
+    "input": {
+      "version": 1,
+      "name": "e",
+      "kernelMajor": 130,
+      "profiles": [
+        "a"
+      ],
+      "extraHttpHeaders": {
+        "a": 1
+      }
+    },
+    "ok": false,
+    "errorKey": "extraHttpHeaders",
+    "errorKind": "type"
+  },
+  {
+    "name": "top-level not object",
+    "input": [],
+    "ok": false,
+    "errorKey": null,
+    "errorKind": "type"
+  }
+]
