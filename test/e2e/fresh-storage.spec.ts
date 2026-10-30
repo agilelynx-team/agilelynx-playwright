@@ -84,7 +84,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await fake?.close();
   await Promise.all([cdpFresh?.close(), cdpPopups?.close()]);
-  await new Promise((r) => server?.close(r));
+  if (server) await new Promise((r) => server.close(r));
   if (work) rmSync(work, { recursive: true, force: true });
 });
 

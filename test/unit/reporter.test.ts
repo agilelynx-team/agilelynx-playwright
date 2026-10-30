@@ -3,18 +3,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NewRun, RunPatch, Signal } from '../../src/client.js';
+import { setPlatformForTesting } from '../../src/discovery.js';
 import { AgilelynxError } from '../../src/errors.js';
 import AgilelynxReporter, { chunkSignals, truncateUtf8 } from '../../src/reporter.js';
 
 let dir: string;
 let specPath: string;
+const savedAppDataDir = process.env['AGILELYNX_APP_DATA_DIR'];
 beforeEach(() => {
+  // Same on every host: behave like Linux (no default app data dir), as on CI, and give the
+  // reporter an explicit app data dir instead of relying on a per-platform default.
+  setPlatformForTesting('linux');
   vi.useFakeTimers();
   dir = mkdtempSync(join(tmpdir(), 'agilelynx-reporter-'));
+  process.env['AGILELYNX_APP_DATA_DIR'] = join(dir, 'app-data');
   specPath = join(dir, 'a.env.json');
   writeFileSync(specPath, JSON.stringify({ version: 1, name: 'a', kernelMajor: 152, profiles: ['qa-a'] }));
 });
 afterEach(() => {
+  setPlatformForTesting(undefined);
+  if (savedAppDataDir === undefined) delete process.env['AGILELYNX_APP_DATA_DIR'];
+  else process.env['AGILELYNX_APP_DATA_DIR'] = savedAppDataDir;
   vi.useRealTimers();
   vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
@@ -73,7 +82,8 @@ async function started(client: Stub, opts: Record<string, unknown> = {}, cfg = c
 describe('registration', () => {
   it('registers the run with project env spec', async () => {
     const c = stubClient();
-    await started(c);
+    const { connect } = await started(c);
+    expect(connect).toHaveBeenCalledWith(join(dir, 'app-data'));
     expect(c.createRun).toHaveBeenCalledTimes(1);
     const body = c.createRun.mock.calls[0]![0] as NewRun;
     expect(body).toMatchObject({

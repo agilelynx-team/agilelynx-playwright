@@ -36,7 +36,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await browser?.close().catch(() => {});
   await cdp?.close();
-  await new Promise((r) => server.close(r));
+  if (server) await new Promise((r) => server.close(r));
 });
 
 async function fresh(spec: EnvSpec) {

@@ -46,8 +46,9 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
+  // beforeAll may have failed early (e.g. no browser installed): clean up only what exists.
   await cdp?.close();
-  rmSync(work, { recursive: true, force: true });
+  if (work) rmSync(work, { recursive: true, force: true });
   if (savedEnv === undefined) delete process.env['AGILELYNX_APP_DATA_DIR'];
   else process.env['AGILELYNX_APP_DATA_DIR'] = savedEnv;
 });
@@ -63,7 +64,7 @@ beforeEach(async () => {
   writeFileSync(specPath, JSON.stringify({ version: 1, name: 'cli', kernelMajor: major, profiles: ['qa-a'] }));
 });
 afterEach(async () => {
-  await fake.close();
+  await fake?.close();
 });
 
 const calls = () => fake.requests.filter((r) => r.path !== '/status').map((r) => `${r.method} ${r.path}`);
