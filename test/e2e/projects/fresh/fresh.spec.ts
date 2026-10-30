@@ -48,3 +48,22 @@ test('other-origin localStorage and popup state cleared', async ({ context, page
 test('baseline present after a test that changed it', async ({ context, page }) => {
   await expectBaseline(context, page);
 });
+
+// The initial page stays open all worker long: its origin must be cleared on every restore, not
+// only on the one right after it navigated there.
+const initialPage = (context: BrowserContext, page: Page): Page => context.pages().find((p) => p !== page)!;
+
+test('initial page navigates to another origin', async ({ context, page }) => {
+  await initialPage(context, page).goto(`${OTHER}/`);
+});
+
+test('initial page writes storage without navigating', async ({ context, page }) => {
+  const initial = initialPage(context, page);
+  expect(initial.url()).toBe(`${OTHER}/`);
+  await initial.evaluate(() => localStorage.setItem('initial', '1'));
+});
+
+test('storage written by the still-open initial page is cleared', async ({ context, page }) => {
+  expect(initialPage(context, page).url()).toBe(`${OTHER}/`);
+  expect(await storageOf(page, OTHER)).toEqual({});
+});

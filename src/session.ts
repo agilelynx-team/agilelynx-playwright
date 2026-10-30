@@ -54,13 +54,16 @@ const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(
 /** Quote a command-line argument for display when it is not plain. */
 const shellArg = (s: string): string => (/^[\w./\\:@%+=,-]+$/.test(s) ? s : JSON.stringify(s));
 
-/** The Profile's baseline, fetched once per worker; never written to disk or logged. */
-async function fetchBaseline(client: AppClient, id: string, specArg: string, profileName: string): Promise<StorageState> {
+/**
+ * The Profile's baseline, fetched once per worker; never written to disk or logged. The save hint
+ * names the absolute Env Spec path: the CLI resolves --env against its own working directory.
+ */
+async function fetchBaseline(client: AppClient, id: string, specPath: string, profileName: string): Promise<StorageState> {
   try {
     return (await client.getBaseline(id)).storageState;
   } catch (e) {
     if (e instanceof AgilelynxError && e.code === 'baseline_missing') {
-      e.hint = `freshStorage 需要基线：运行 npx agilelynx baseline save --env ${shellArg(specArg)} --profile ${shellArg(profileName)}`;
+      e.hint = `freshStorage 需要基线：运行 npx agilelynx baseline save --env ${shellArg(specPath)} --profile ${shellArg(profileName)}`;
     }
     throw e;
   }
@@ -109,8 +112,7 @@ async function openAgilelynxSession(
 ): Promise<WorkerSession> {
   const client = await AppClient.connect(resolveAppDataDir(opts.appDataDir));
 
-  const specArg = envSpecArg(opts);
-  const { spec, absPath } = await loadEnvSpec(specArg, configDir);
+  const { spec, absPath } = await loadEnvSpec(envSpecArg(opts), configDir);
 
   const profileName = spec.profiles[parallelIndex];
   if (profileName === undefined) {
@@ -168,7 +170,7 @@ async function openAgilelynxSession(
     }
     for (const w of started.warnings ?? []) warn(w);
 
-    const baseline = opts.freshStorage ? await fetchBaseline(client, profile.id, specArg, profileName) : undefined;
+    const baseline = opts.freshStorage ? await fetchBaseline(client, profile.id, absPath, profileName) : undefined;
 
     browser = await chromium.connectOverCDP(started.cdpEndpoint);
     const contexts = browser.contexts();
@@ -209,7 +211,7 @@ async function openAgilelynxSession(
       chromiumVersion: started.chromiumVersion,
       counters,
       replay,
-      ...(baseline ? { restoreStorage: () => restoreBaseline(context, baseline, touchedOrigins) } : {}),
+      ...(baseline ? { restoreStorage: () => restoreBaseline(context, baseline, touchedOrigins, replay) } : {}),
       closeTestPages: async () => {
         for (const p of context.pages()) {
           if (!initialPages.has(p)) await p.close().catch(() => {});

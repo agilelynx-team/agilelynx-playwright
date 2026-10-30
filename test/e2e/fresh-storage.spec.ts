@@ -135,6 +135,7 @@ test('baseline cookies and localStorage present at test start', async () => {
 test('other-origin localStorage and popup state cleared', async () => {
   const run = await runFresh();
   expect(status(run, 'other-origin localStorage and popup state cleared'), run.out).toBe('passed');
+  expect(status(run, 'storage written by the still-open initial page is cleared'), run.out).toBe('passed');
   expect(run.code, run.out).toBe(0);
 });
 
@@ -147,13 +148,14 @@ test('pages a test opened are closed without freshStorage too', async () => {
 
 test('missing baseline error carries save command', async () => {
   fake.baselines.delete('p-a');
-  // Relative to the config directory, exactly as a user would write it.
-  const specArg = relative(here, writeSpec(['qa-a']));
-  const run = await runChild('fresh', specArg);
+  // Given relative to the config directory; the hint names the resolved absolute path (ruling R14),
+  // since the CLI resolves --env against its own working directory.
+  const absPath = writeSpec(['qa-a']);
+  const run = await runChild('fresh', relative(here, absPath));
   expect(run.code).toBe(1);
   expect(run.results.some((r) => r.status === 'passed')).toBe(false);
   expect(run.out).toContain('baseline_missing：');
-  expect(run.out).toContain(`npx agilelynx baseline save --env ${specArg} --profile qa-a`);
+  expect(run.out).toContain(`npx agilelynx baseline save --env ${absPath} --profile qa-a`);
   // The session cleanup ran: the profile was stopped after the failed fetch.
   const mine = fake.requests.filter((r) => r.path.startsWith('/profiles/p-a/'));
   expect(mine.map((r) => r.path)).toContain('/profiles/p-a/baseline');

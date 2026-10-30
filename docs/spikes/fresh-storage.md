@@ -38,6 +38,8 @@
 
 - 临时页在恢复开始时新开，结束时关闭；它自己的 CDP 会话负责 `Storage.clearDataForOrigin`，不依赖默认 context 的初始页。
 - 临时页的所有请求由 `page.route` 回空 HTML，恢复期间不访问被测站点。
+- 除 `touchedOrigins` 与基线 origin 外，恢复时仍打开的每个页（含整个 worker 都开着的初始页）所在 origin 也一并清掉。
+- 临时页先等页级运行层重放与初始加载完成再导航；首次 `goto` 遇 `net::ERR_ABORTED` 重试一次。
 - 恢复完成后清空 `touchedOrigins`。
 - 测试打开的其他页（popup 等）在每个测试结束时由 fixture 关掉，默认 context 的初始页不动。
 
