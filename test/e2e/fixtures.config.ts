@@ -23,5 +23,17 @@ export default defineConfig<AgilelynxOptions>({
       use: { agilelynx: { envSpec: './not-used.env.json', headless: true, fallback: 'playwright' } },
     },
     { name: 'native-trace', testDir: './projects/basic', fullyParallel: true, use: { trace: 'on' } },
+    // freshStorage scenarios (test/e2e/fresh-storage.spec.ts); site origins arrive via FIXTURE_LOCAL / FIXTURE_OTHER.
+    {
+      name: 'fresh',
+      testDir: './projects/fresh',
+      use: { agilelynx: { envSpec: './not-used.env.json', headless: true, freshStorage: true } },
+    },
+    { name: 'popups', testDir: './projects/popups' },
+    {
+      name: 'fresh-fallback',
+      testDir: './projects/fallback',
+      use: { agilelynx: { envSpec: './not-used.env.json', headless: true, fallback: 'playwright', freshStorage: true } },
+    },
   ],
 });

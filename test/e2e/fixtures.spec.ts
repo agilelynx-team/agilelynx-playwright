@@ -1,18 +1,16 @@
 // Drives child `playwright test -c fixtures.config.ts` runs against a fake app and real CDP endpoints
 // (ruling R5): scenarios that need their own workers, a failing run or a crashed worker.
 import { test, expect, chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeApp, type FakeApp } from '../fake-app.js';
 import { startCdpBrowser, type CdpBrowser } from '../cdp-browser.js';
+import { spawnPlaywright, type ChildRun, type ResultInfo } from '../child-run.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CONFIG = join(here, 'fixtures.config.ts');
-const CLI = createRequire(import.meta.url).resolve('@playwright/test/cli');
 
 let fake: FakeApp;
 let cdpA: CdpBrowser;
@@ -58,39 +56,6 @@ function writeSpec(spec: Record<string, unknown>): string {
   return path;
 }
 
-interface ResultInfo {
-  title: string;
-  status: string;
-  errors: string[];
-  attachments: { name: string; contentType: string; path?: string; body?: string }[];
-  parallelIndex: number;
-  workerIndex: number;
-}
-interface ChildRun {
-  code: number | null;
-  out: string;
-  reportText: string;
-  results: ResultInfo[];
-}
-
-function collect(suite: any, out: ResultInfo[]): void {
-  for (const s of suite.suites ?? []) collect(s, out);
-  for (const spec of suite.specs ?? []) {
-    for (const t of spec.tests ?? []) {
-      for (const r of t.results ?? []) {
-        out.push({
-          title: spec.title,
-          status: r.status,
-          errors: (r.errors ?? []).map((e: any) => String(e.message ?? '')),
-          attachments: r.attachments ?? [],
-          parallelIndex: r.parallelIndex,
-          workerIndex: r.workerIndex,
-        });
-      }
-    }
-  }
-}
-
 async function runChild(
   project: string,
   specPath: string,
@@ -99,30 +64,19 @@ async function runChild(
 ): Promise<ChildRun> {
   const outDir = join(work, `out-${++seq}`);
   const reportFile = join(work, `report-${seq}.json`);
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    // Drop the parent worker's own Playwright test-runner variables.
-    if (v === undefined || k.startsWith('TEST_') || k.startsWith('PW_') || k === 'PLAYWRIGHT_JSON_OUTPUT_NAME') continue;
-    env[k] = v;
-  }
-  Object.assign(env, {
-    AGILELYNX_APP_DATA_DIR: fake.dir,
-    AGILELYNX_ENV: specPath,
-    PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile,
-    FIXTURE_KERNEL_MAJOR: String(major),
-    FORCE_COLOR: '0',
-    ...extraEnv,
+  return spawnPlaywright({
+    config: CONFIG,
+    project,
+    workers,
+    outDir,
+    reportFile,
+    env: {
+      AGILELYNX_APP_DATA_DIR: fake.dir,
+      AGILELYNX_ENV: specPath,
+      FIXTURE_KERNEL_MAJOR: String(major),
+      ...extraEnv,
+    },
   });
-  const args = [CLI, 'test', '-c', CONFIG, '--project', project, '--workers', String(workers), '--output', outDir];
-  const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = '';
-  child.stdout.on('data', (d: Buffer) => (out += d.toString()));
-  child.stderr.on('data', (d: Buffer) => (out += d.toString()));
-  const code = await new Promise<number | null>((r) => child.once('close', (c) => r(c)));
-  const reportText = existsSync(reportFile) ? readFileSync(reportFile, 'utf8') : '{}';
-  const results: ResultInfo[] = [];
-  collect(JSON.parse(reportText), results);
-  return { code, out, reportText, results };
 }
 
 const starts = () => fake.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/start'));

@@ -1,11 +1,12 @@
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { AppClient, type StartBody, type StartResult } from './client.js';
+import { AppClient, type StartBody, type StartResult, type StorageState } from './client.js';
 import { resolveAppDataDir } from './discovery.js';
 import { loadEnvSpec, type EnvSpec } from './env-spec.js';
 import { AgilelynxError, hintFor } from './errors.js';
 import { applyContextLayer, installPageReplay } from './layers.js';
 import { openFallbackSession } from './fallback.js';
 import { createCounters, trackPage, type Counters } from './meta.js';
+import { restoreBaseline, trackOrigins } from './storage.js';
 
 export interface AgilelynxOptions {
   agilelynx: {
@@ -36,6 +37,10 @@ export interface WorkerSession {
   replay(page: Page): Promise<void>;
   /** Fallback only: a fresh context with the Env Spec as native options. */
   newContext?(): Promise<BrowserContext>;
+  /** agilelynx + `freshStorage` only: put the context back to the Profile's baseline (in memory). */
+  restoreStorage?(): Promise<void>;
+  /** agilelynx only: close every page opened since the session started; the initial page stays. */
+  closeTestPages?(): Promise<void>;
   /** Disconnect, then stop the Profile. Never throws. */
   close(): Promise<void>;
 }
@@ -45,6 +50,21 @@ export function warn(msg: string): void {
 }
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Quote a command-line argument for display when it is not plain. */
+const shellArg = (s: string): string => (/^[\w./\\:@%+=,-]+$/.test(s) ? s : JSON.stringify(s));
+
+/** The Profile's baseline, fetched once per worker; never written to disk or logged. */
+async function fetchBaseline(client: AppClient, id: string, specArg: string, profileName: string): Promise<StorageState> {
+  try {
+    return (await client.getBaseline(id)).storageState;
+  } catch (e) {
+    if (e instanceof AgilelynxError && e.code === 'baseline_missing') {
+      e.hint = `freshStorage 需要基线：运行 npx agilelynx baseline save --env ${shellArg(specArg)} --profile ${shellArg(profileName)}`;
+    }
+    throw e;
+  }
+}
 
 async function startProfile(client: AppClient, id: string, body: StartBody, spec: EnvSpec): Promise<StartResult> {
   try {
@@ -89,7 +109,8 @@ async function openAgilelynxSession(
 ): Promise<WorkerSession> {
   const client = await AppClient.connect(resolveAppDataDir(opts.appDataDir));
 
-  const { spec, absPath } = await loadEnvSpec(envSpecArg(opts), configDir);
+  const specArg = envSpecArg(opts);
+  const { spec, absPath } = await loadEnvSpec(specArg, configDir);
 
   const profileName = spec.profiles[parallelIndex];
   if (profileName === undefined) {
@@ -147,12 +168,17 @@ async function openAgilelynxSession(
     }
     for (const w of started.warnings ?? []) warn(w);
 
+    const baseline = opts.freshStorage ? await fetchBaseline(client, profile.id, specArg, profileName) : undefined;
+
     browser = await chromium.connectOverCDP(started.cdpEndpoint);
     const contexts = browser.contexts();
     if (contexts.length !== 1) {
       throw new AgilelynxError('internal', `CDP 默认上下文数为 ${contexts.length}`, hintFor('internal'));
     }
     const context = contexts[0]!;
+    const initialPages = new Set(context.pages());
+    const touchedOrigins = new Set<string>();
+    trackOrigins(context, touchedOrigins);
 
     const cdp = await browser.newBrowserCDPSession();
     const { userAgent } = (await cdp.send('Browser.getVersion')) as { userAgent: string };
@@ -183,6 +209,12 @@ async function openAgilelynxSession(
       chromiumVersion: started.chromiumVersion,
       counters,
       replay,
+      ...(baseline ? { restoreStorage: () => restoreBaseline(context, baseline, touchedOrigins) } : {}),
+      closeTestPages: async () => {
+        for (const p of context.pages()) {
+          if (!initialPages.has(p)) await p.close().catch(() => {});
+        }
+      },
       close,
     };
   } catch (e) {

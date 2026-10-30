@@ -105,17 +105,21 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
     { scope: 'worker' },
   ],
 
-  // agilelynx: the same persistent context for every test, never created or closed here.
-  // fallback: a fresh native context per test, closed at the end.
+  // agilelynx: the same persistent context for every test, never created or closed here. With
+  // freshStorage it is put back to the baseline first; either way, pages the test opened (popups
+  // included) are closed after it, the initial page never.
+  // fallback: a fresh native context per test, closed at the end (freshStorage has nothing to do).
   context: async ({ agilelynxSession, agilelynx }, use, testInfo) => {
     const own = agilelynxSession.mode === 'fallback';
     const context: BrowserContext = own ? await agilelynxSession.newContext!() : agilelynxSession.context;
+    if (!own) await agilelynxSession.restoreStorage?.();
     const stopTracing = await startTracing(context, agilelynx.trace ?? 'retain-on-failure', testInfo);
     try {
       await use(context);
     } finally {
       await stopTracing();
       if (own) await context.close().catch(() => {});
+      else await agilelynxSession.closeTestPages?.();
     }
   },
 
