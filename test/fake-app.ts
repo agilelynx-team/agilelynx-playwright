@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ProfileItem, Signal, StorageState } from '../src/client.js';
+import type { KernelItem, ProfileItem, Signal, StorageState } from '../src/client.js';
 
 export interface Req {
   method: string;
@@ -22,6 +22,8 @@ export interface FakeAppOptions {
   apiVersion?: number;
   version?: string;
   cdpEndpoint?: string;
+  /** Installed kernels returned by GET /kernels (default: one entry for major 152). */
+  kernels?: KernelItem[];
   /** Skip writing discovery files (for "app not running" cases). */
   noDiscovery?: boolean;
 }
@@ -128,6 +130,9 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
       ...p,
       hasBaseline: baselines.has(p.id),
     })));
+    if (method === 'GET' && path === '/kernels') {
+      return send(res, 200, opts.kernels ?? [{ major: 152, build: 5, chromiumVersion: '152.0.7977.140', supportEnds: null, source: 'manifest' }]);
+    }
     if (method === 'GET' && path === '/license') {
       return send(res, 200, {
         tier: null, ticketExp: null, source: null, needsRegistration: false, renewAfter: null,

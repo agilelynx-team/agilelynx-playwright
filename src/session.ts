@@ -69,7 +69,46 @@ async function fetchBaseline(client: AppClient, id: string, specPath: string, pr
   }
 }
 
-async function startProfile(client: AppClient, id: string, body: StartBody, spec: EnvSpec): Promise<StartResult> {
+/** `start` request body: process-level runtime from the Env Spec. */
+export function startBodyFor(spec: EnvSpec, headless: boolean): StartBody {
+  const runtime: { timezoneId?: string; locale?: string } = {};
+  if (spec.timezoneId) runtime.timezoneId = spec.timezoneId;
+  if (spec.locale) runtime.locale = spec.locale;
+  return { headless, runtime };
+}
+
+/**
+ * connectOverCDP, take the single default context and check the kernel major from the UA.
+ * Closes the connection itself when a check fails.
+ */
+export async function connectDefaultContext(
+  endpoint: string,
+  kernelMajor: number,
+): Promise<{ browser: Browser; context: BrowserContext }> {
+  const browser = await chromium.connectOverCDP(endpoint);
+  try {
+    const contexts = browser.contexts();
+    if (contexts.length !== 1) {
+      throw new AgilelynxError('internal', `CDP 默认上下文数为 ${contexts.length}`, hintFor('internal'));
+    }
+    const cdp = await browser.newBrowserCDPSession();
+    const { userAgent } = (await cdp.send('Browser.getVersion')) as { userAgent: string };
+    await cdp.detach().catch(() => {});
+    if (!userAgent.includes(`Chrome/${kernelMajor}.`)) {
+      throw new AgilelynxError(
+        'kernel_mismatch',
+        `浏览器内核报告的 UA 不含 Chrome/${kernelMajor}.（实际：${userAgent}），拒绝在错误的大版本上运行`,
+        '检查 Profile 使用的浏览器内核大版本',
+      );
+    }
+    return { browser, context: contexts[0]! };
+  } catch (e) {
+    await browser.close().catch(() => {});
+    throw e;
+  }
+}
+
+export async function startProfile(client: AppClient, id: string, body: StartBody, spec: EnvSpec): Promise<StartResult> {
   try {
     return await client.start(id, body);
   } catch (e) {
@@ -134,10 +173,7 @@ async function openAgilelynxSession(
     );
   }
 
-  const runtime: { timezoneId?: string; locale?: string } = {};
-  if (spec.timezoneId) runtime.timezoneId = spec.timezoneId;
-  if (spec.locale) runtime.locale = spec.locale;
-  const body: StartBody = { headless: opts.headless ?? false, runtime };
+  const body = startBodyFor(spec, opts.headless ?? false);
 
   let started = await startProfile(client, profile.id, body, spec);
 
@@ -172,26 +208,12 @@ async function openAgilelynxSession(
 
     const baseline = opts.freshStorage ? await fetchBaseline(client, profile.id, absPath, profileName) : undefined;
 
-    browser = await chromium.connectOverCDP(started.cdpEndpoint);
-    const contexts = browser.contexts();
-    if (contexts.length !== 1) {
-      throw new AgilelynxError('internal', `CDP 默认上下文数为 ${contexts.length}`, hintFor('internal'));
-    }
-    const context = contexts[0]!;
+    const attached = await connectDefaultContext(started.cdpEndpoint, spec.kernelMajor);
+    browser = attached.browser;
+    const context = attached.context;
     const initialPages = new Set(context.pages());
     const touchedOrigins = new Set<string>();
     trackOrigins(context, touchedOrigins);
-
-    const cdp = await browser.newBrowserCDPSession();
-    const { userAgent } = (await cdp.send('Browser.getVersion')) as { userAgent: string };
-    await cdp.detach().catch(() => {});
-    if (!userAgent.includes(`Chrome/${spec.kernelMajor}.`)) {
-      throw new AgilelynxError(
-        'kernel_mismatch',
-        `浏览器内核报告的 UA 不含 Chrome/${spec.kernelMajor}.（实际：${userAgent}），拒绝在错误的大版本上运行`,
-        '检查 Profile 使用的浏览器内核大版本',
-      );
-    }
 
     await applyContextLayer(context, spec);
     const replay = installPageReplay(context, spec);

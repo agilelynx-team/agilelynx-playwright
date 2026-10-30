@@ -9,6 +9,14 @@ export interface ProfileItem {
   hasBaseline: boolean;
 }
 
+export interface KernelItem {
+  major: number;
+  build: number;
+  chromiumVersion: string;
+  supportEnds: string | null;
+  source: 'manifest' | 'dev';
+}
+
 export interface StartRuntime {
   timezoneId?: string;
   locale?: string;
@@ -141,6 +149,9 @@ export class AppClient {
   }
   profiles(): Promise<ProfileItem[]> {
     return this.#request('GET', '/profiles');
+  }
+  kernels(): Promise<KernelItem[]> {
+    return this.#request('GET', '/kernels');
   }
   start(id: string, body: StartBody): Promise<StartResult> {
     return this.#request('POST', `/profiles/${encodeURIComponent(id)}/start`, body);
