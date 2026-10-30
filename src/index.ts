@@ -5,6 +5,10 @@ import { wrapGotoWithBaseUrl } from './layers.js';
 import { resetCounters, type MetaBody } from './meta.js';
 import { openWorkerSession, warn, WORKER_SETUP_TIMEOUT_MS, type AgilelynxConfig, type WorkerSession } from './session.js';
 
+// Everything from @playwright/test (Page, Locator, devices, defineConfig, …), so test files change
+// only their import source (package spec §1, §2.1). The explicit `test` / `expect` exports below
+// take precedence over these star re-exports.
+export * from '@playwright/test';
 export { AgilelynxError, hintFor } from './errors.js';
 export type { EnvSpec } from './env-spec.js';
 export { AppClient } from './client.js';
