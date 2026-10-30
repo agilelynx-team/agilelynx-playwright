@@ -1,6 +1,7 @@
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
 import { readFileSync } from 'node:fs';
 import { dirname, relative } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { AppClient, type NewRun, type RunPatch, type Signal } from './client.js';
 import { resolveAppDataDir } from './discovery.js';
 import { loadEnvSpec } from './env-spec.js';
@@ -186,7 +187,7 @@ export default class AgilelynxReporter implements Reporter {
       retry: result.retry,
       parallelIndex: result.parallelIndex,
       profileName: meta?.profileName ?? null,
-      errorMessage: message === undefined ? null : truncateUtf8(message, MAX_ERROR_BYTES),
+      errorMessage: message === undefined ? null : truncateUtf8(stripVTControlCharacters(message), MAX_ERROR_BYTES),
       consoleErrors: typeof meta?.consoleErrors === 'number' ? meta.consoleErrors : null,
       failedRequests: typeof meta?.failedRequests === 'number' ? meta.failedRequests : null,
       attachments: result.attachments

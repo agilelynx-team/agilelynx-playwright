@@ -308,6 +308,21 @@ describe('truncateUtf8', () => {
     expect(truncateUtf8('short', 4096)).toBe('short');
   });
 
+  it('strips ANSI escapes before truncating', async () => {
+    const c = stubClient();
+    const { r } = await started(c);
+    const colored = `\u001b[31mError:\u001b[39m \u001b[2mexpected\u001b[22m ` + `\u001b[32m日\u001b[39m`.repeat(3000);
+    r.onTestEnd(mkTest(1), mkResult({ error: { message: colored } }));
+    r.onTestEnd(mkTest(2), mkResult({ error: { message: '\u001b[31mred\u001b[39m' } }));
+    await r.onEnd({ status: 'failed' } as any);
+    const [a, b] = c.postSignals.mock.calls[0]![1] as Signal[];
+    expect(b!.errorMessage).toBe('red');
+    expect(a!.errorMessage).not.toContain('\u001b');
+    expect(a!.errorMessage!.startsWith('Error: expected 日')).toBe(true);
+    expect(Buffer.byteLength(a!.errorMessage!)).toBeLessThanOrEqual(4096);
+    expect(Buffer.byteLength(a!.errorMessage!)).toBeGreaterThan(4093);
+  });
+
   it('truncates the reported error message', async () => {
     const c = stubClient();
     const { r } = await started(c);
