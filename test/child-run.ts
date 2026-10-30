@@ -40,7 +40,8 @@ function collect(suite: any, out: ResultInfo[]): void {
 
 export async function spawnPlaywright(opts: {
   config: string;
-  project: string;
+  /** Omit to run every project of the config. */
+  project?: string;
   workers: number;
   outDir: string;
   reportFile: string;
@@ -53,7 +54,7 @@ export async function spawnPlaywright(opts: {
     env[k] = v;
   }
   Object.assign(env, { PLAYWRIGHT_JSON_OUTPUT_FILE: opts.reportFile, FORCE_COLOR: '0', ...opts.env });
-  const args = [CLI, 'test', '-c', opts.config, '--project', opts.project, '--workers', String(opts.workers), '--output', opts.outDir];
+  const args = [CLI, 'test', '-c', opts.config, ...(opts.project ? ['--project', opts.project] : []), '--workers', String(opts.workers), '--output', opts.outDir];
   const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   child.stdout.on('data', (d: Buffer) => (out += d.toString()));

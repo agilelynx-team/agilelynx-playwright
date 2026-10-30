@@ -1,0 +1,200 @@
+// Reporter scenarios: child `playwright test` runs with the package reporter against a fake app (ruling R5).
+import { test, expect, chromium } from '@playwright/test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Signal } from '../../src/client.js';
+import { startFakeApp, type FakeApp } from '../fake-app.js';
+import { startCdpBrowser, type CdpBrowser } from '../cdp-browser.js';
+import { spawnPlaywright, type ChildRun } from '../child-run.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const FIXTURES = join(here, 'fixtures.config.ts');
+const MULTI = join(here, 'reporter.config.ts');
+const REPORT = { AGILELYNX_TEST_REPORTER: '1' };
+const NOT_REGISTERED = '未登记本次运行';
+
+let fake: FakeApp;
+let cdpA: CdpBrowser;
+let cdpB: CdpBrowser;
+let major: number;
+let work: string;
+
+test.describe.configure({ timeout: 120_000 });
+
+test.beforeAll(async () => {
+  test.setTimeout(60_000);
+  [cdpA, cdpB] = await Promise.all([startCdpBrowser(), startCdpBrowser()]);
+  const probe = await chromium.connectOverCDP(cdpA.endpoint);
+  major = Number(probe.version().split('.')[0]);
+  await probe.close();
+  fake = await startFakeApp({
+    profiles: [
+      { id: 'p-a', name: 'qa-a', kernelMajor: major, running: false, hasBaseline: false },
+      { id: 'p-b', name: 'qa-b', kernelMajor: major, running: false, hasBaseline: false },
+    ],
+  });
+  fake.setCdpEndpoint(cdpA.endpoint);
+  fake.setCdpEndpoint(cdpB.endpoint, 'p-b');
+  work = mkdtempSync(join(tmpdir(), 'agilelynx-reporter-e2e-'));
+});
+
+test.afterAll(async () => {
+  await fake?.close();
+  await Promise.all([cdpA?.close(), cdpB?.close()]);
+  if (work) rmSync(work, { recursive: true, force: true });
+});
+
+test.beforeEach(() => {
+  fake.clearRequests();
+  fake.clearOverrides();
+  fake.runs.clear();
+});
+
+let seq = 0;
+const baseSpec = () => ({ kernelMajor: major, profiles: ['qa-a', 'qa-b'], viewport: { width: 640, height: 480 } });
+function writeSpec(spec: Record<string, unknown>): string {
+  const path = join(work, `spec-${++seq}.env.json`);
+  writeFileSync(path, JSON.stringify({ version: 1, name: 'reporter', ...spec }));
+  return path;
+}
+
+function runChild(
+  config: string,
+  project: string | undefined,
+  specPath: string,
+  workers: number,
+  extraEnv: Record<string, string> = {},
+): Promise<ChildRun> {
+  const n = ++seq;
+  return spawnPlaywright({
+    config,
+    ...(project === undefined ? {} : { project }),
+    workers,
+    outDir: join(work, `out-${n}`),
+    reportFile: join(work, `report-${n}.json`),
+    env: { AGILELYNX_APP_DATA_DIR: fake.dir, AGILELYNX_ENV: specPath, FIXTURE_KERNEL_MAJOR: String(major), ...extraEnv },
+  });
+}
+
+const theRun = () => {
+  expect(fake.runs.size).toBe(1);
+  return [...fake.runs.values()][0]!;
+};
+const signalsOf = () => [...theRun().signals.values()].sort((a, b) => a.seq - b.seq);
+
+test('run registered with project env spec', async () => {
+  const spec = writeSpec(baseSpec());
+  const run = await runChild(FIXTURES, 'basic', spec, 2, REPORT);
+  expect(run.code, run.out).toBe(0);
+  const r = theRun();
+  expect(r.body).toMatchObject({
+    workers: 2,
+    projects: [{
+      project: 'basic', envSpecPath: spec, kernelMajor: major, profiles: ['qa-a', 'qa-b'], mode: 'agilelynx',
+      envSpec: { version: 1, name: 'reporter', kernelMajor: major },
+    }],
+  });
+  expect((r.body as any).playwrightVersion).toMatch(/^\d+\.\d+/);
+  expect((r.body as any).packageVersion).toMatch(/^\d+\.\d+/);
+  const last = r.patches.at(-1) as any;
+  expect(last).toMatchObject({ status: 'passed', totals: { passed: 4, failed: 0, flaky: 0, skipped: 0 } });
+  expect(typeof last.endedAt).toBe('number');
+  // The first meta of the project patches the kernel info.
+  expect(r.patches).toContainEqual({
+    projects: [{ project: 'basic', kernelBuild: 5, chromiumVersion: '152.0.7977.140', mode: 'agilelynx' }],
+  });
+});
+
+test('signals carry parallelIndex and profileName', async () => {
+  const run = await runChild(FIXTURES, 'basic', writeSpec(baseSpec()), 2, REPORT);
+  expect(run.code, run.out).toBe(0);
+  const signals: Signal[] = signalsOf();
+  expect(signals).toHaveLength(4);
+  expect(signals.map((s) => s.seq)).toEqual([0, 1, 2, 3]);
+  const names = new Map([[0, 'qa-a'], [1, 'qa-b']]);
+  for (const s of signals) {
+    expect(s).toMatchObject({ project: 'basic', status: 'passed', expectedStatus: 'passed', retry: 0, errorMessage: null });
+    expect(s.profileName).toBe(names.get(s.parallelIndex!));
+    expect(s.attachments?.some((a) => a.name === 'agilelynx-meta')).toBe(false);
+    expect(s.file).toBe('projects/basic/basic.spec.ts');
+  }
+  expect(new Set(signals.map((s) => s.parallelIndex))).toEqual(new Set([0, 1]));
+  const counting = signals.find((s) => s.titlePath!.at(-1) === 'counts console errors and failed requests')!;
+  expect(counting.consoleErrors).toBeGreaterThanOrEqual(1);
+  expect(counting.failedRequests).toBe(1);
+});
+
+test('failed test carries error message and trace path, not content', async () => {
+  const run = await runChild(FIXTURES, 'failing', writeSpec(baseSpec()), 1, REPORT);
+  expect(run.code).toBe(1);
+  const failed = signalsOf().find((s) => s.titlePath!.at(-1) === 'failing test keeps a trace')!;
+  expect(failed.status).toBe('failed');
+  expect(failed.errorMessage).toContain('toBe');
+  const trace = failed.attachments!.find((a) => a.name === 'trace')!;
+  expect(trace.path).toMatch(/trace.*\.zip$/);
+  expect(Object.keys(trace).sort()).toEqual(['contentType', 'name', 'path']);
+  expect((theRun().patches.at(-1) as any).status).toBe('failed');
+});
+
+test('fallback project patched to mode fallback', async () => {
+  fake.respond('POST', '/profiles/:id/start', 409, { error: { code: 'kernel_missing', message: '所需的浏览器内核未安装' } });
+  const spec = writeSpec({ ...baseSpec(), colorScheme: 'dark', timezoneId: 'Asia/Tokyo', locale: 'ja-JP' });
+  const run = await runChild(FIXTURES, 'fallback', spec, 1, REPORT);
+  expect(run.out).not.toContain(NOT_REGISTERED);
+  const r = theRun();
+  expect((r.body as any).projects[0]).toMatchObject({ project: 'fallback', mode: 'agilelynx' });
+  expect(r.patches).toContainEqual({
+    projects: [{ project: 'fallback', chromiumVersion: expect.any(String), mode: 'fallback' }],
+  });
+  const s = signalsOf();
+  expect(s.length).toBeGreaterThan(0);
+  expect(s.every((x) => x.profileName === null || x.profileName === undefined)).toBe(true);
+});
+
+test('multi-project config registers both projects', async () => {
+  const run = await runChild(MULTI, undefined, writeSpec({ ...baseSpec(), profiles: ['qa-a'] }), 1);
+  expect(run.code, run.out).toBe(0);
+  const r = theRun();
+  expect((r.body as any).projects.map((p: any) => p.project)).toEqual(['one', 'two']);
+  const bySignalProject = new Set(signalsOf().map((s) => s.project));
+  expect(bySignalProject).toEqual(new Set(['one', 'two'])); // `plain` is not registered, so it reports nothing
+  expect(r.patches.filter((p: any) => p.projects).map((p: any) => p.projects[0].project).sort()).toEqual(['one', 'two']);
+});
+
+test('invalid env spec reported by the app: one warning with the message', async () => {
+  fake.respond('POST', '/runs', 422, { error: { code: 'env_spec_invalid', message: '项目 basic 的 Env Spec 无效：profiles 为空' } });
+  const run = await runChild(FIXTURES, 'basic', writeSpec(baseSpec()), 1, REPORT);
+  const lines = run.out.split('\n').filter((l) => l.includes(NOT_REGISTERED));
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain('profiles 为空');
+  expect(fake.requests.some((r) => r.path.endsWith('/signals'))).toBe(false);
+});
+
+test('app down: one warning, same exit code', async () => {
+  const empty = mkdtempSync(join(tmpdir(), 'agilelynx-empty-'));
+  try {
+    const spec = writeSpec(baseSpec());
+    const plain = await runChild(FIXTURES, 'failing', spec, 1, { AGILELYNX_APP_DATA_DIR: empty });
+    const withReporter = await runChild(FIXTURES, 'failing', spec, 1, { AGILELYNX_APP_DATA_DIR: empty, ...REPORT });
+    expect(plain.code).toBe(1);
+    expect(withReporter.code).toBe(plain.code);
+    expect(plain.out).not.toContain(NOT_REGISTERED);
+    const lines = withReporter.out.split('\n').filter((l) => l.includes(NOT_REGISTERED));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^\[agilelynx\] 未登记本次运行：/);
+    expect(withReporter.results.map((r) => r.status)).toEqual(plain.results.map((r) => r.status));
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test('app answering errors mid-run: exit code unchanged', async () => {
+  const spec = writeSpec(baseSpec());
+  const plain = await runChild(FIXTURES, 'failing', spec, 1);
+  fake.respond('POST', /\/runs\/[^/]+\/signals$/, 500, { error: { code: 'internal', message: 'x' } });
+  fake.respond('PATCH', /\/runs\/[^/]+$/, 500, { error: { code: 'internal', message: 'x' } });
+  const withReporter = await runChild(FIXTURES, 'failing', spec, 1, REPORT);
+  expect(withReporter.code).toBe(plain.code);
+});

@@ -7,7 +7,8 @@ import type { AgilelynxOptions } from '../../src/index.js';
 export default defineConfig<AgilelynxOptions>({
   workers: 2,
   retries: 0,
-  reporter: [['list'], ['json']],
+  // AGILELYNX_TEST_REPORTER=1 adds the package reporter (test/e2e/reporter.spec.ts).
+  reporter: [['list'], ['json'], ...(process.env['AGILELYNX_TEST_REPORTER'] ? ([['../../src/reporter.ts']] as const) : [])],
   use: {
     // Overridden by AGILELYNX_ENV in every run.
     agilelynx: { envSpec: './not-used.env.json', headless: true },
