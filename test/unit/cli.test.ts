@@ -1,10 +1,12 @@
 import { chromium } from '@playwright/test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { main } from '../../src/cli.js';
+import { main, mergeOrigins } from '../../src/cli.js';
 import { startCdpBrowser, type CdpBrowser } from '../cdp-browser.js';
 import { startFakeApp, type FakeApp } from '../fake-app.js';
 
@@ -40,7 +42,11 @@ const LS_KEY = 'ls_marker_key_7d1e';
 const LS_VALUE = 'ls-marker-value-3a9f';
 
 /** Write localStorage on `origin` from a temporary page (requests answered locally), then close it. */
+/** Origins a test wrote storage to; afterEach wipes them so every test starts from the same browser. */
+const seeded = new Set<string>();
+
 async function seedLocalStorage(origin: string, key: string, value: string): Promise<void> {
+  seeded.add(origin);
   const browser = await chromium.connectOverCDP(cdp.endpoint);
   const ctx = browser.contexts()[0]!;
   const page = await ctx.newPage();
@@ -50,6 +56,33 @@ async function seedLocalStorage(origin: string, key: string, value: string): Pro
   await page.close();
   expect(ctx.pages().map((p) => p.url())).not.toContainEqual(expect.stringContaining(origin));
   await browser.close();
+}
+
+/** Clear every kind of storage (service workers included) of the seeded origins. */
+async function wipeSeeded(): Promise<void> {
+  if (seeded.size === 0) return;
+  const browser = await chromium.connectOverCDP(cdp.endpoint);
+  try {
+    const ctx = browser.contexts()[0]!;
+    const page = await ctx.newPage();
+    const session = await ctx.newCDPSession(page);
+    for (const origin of seeded) {
+      await session.send('Storage.clearDataForOrigin', {
+        origin,
+        storageTypes: 'local_storage,session_storage,indexeddb,cache_storage,service_workers',
+      });
+    }
+    await page.close();
+  } finally {
+    seeded.clear();
+    await browser.close();
+  }
+}
+
+function writeSpec(extra: Record<string, unknown> = {}): string {
+  const path = join(work, `env-${Math.random().toString(36).slice(2)}.json`);
+  writeFileSync(path, JSON.stringify({ version: 1, name: 'cli', kernelMajor: major, profiles: ['qa-a'], ...extra }));
+  return path;
 }
 
 beforeAll(async () => {
@@ -81,6 +114,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await fake?.close();
+  await wipeSeeded();
 });
 
 const calls = () => fake.requests.filter((r) => r.path !== '/status').map((r) => `${r.method} ${r.path}`);
@@ -105,8 +139,8 @@ describe('agilelynx baseline save', () => {
   it('save --no-wait captures localStorage of the baseUrl origin with no page open', async () => {
     const origin = 'http://base-origin.localhost:4173';
     await seedLocalStorage(origin, LS_KEY, LS_VALUE);
-    writeFileSync(specPath, JSON.stringify({ version: 1, name: 'cli', kernelMajor: major, profiles: ['qa-a'], baseUrl: `${origin}/app` }));
-    const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+    const spec = writeSpec({ baseUrl: `${origin}/app` });
+    const r = run(['baseline', 'save', '--env', spec, '--profile', 'qa-a', '--no-wait']);
     expect(await r.done, r.err()).toBe(0);
     const saved = fake.baselines.get('p-a')!.storageState;
     const entry = saved.origins.find((o) => o.origin === origin);
@@ -118,7 +152,8 @@ describe('agilelynx baseline save', () => {
   it('save --no-wait probes the origins of cookie domains (http when not secure)', async () => {
     // The seeded cookie is on localhost (not secure): http://localhost is probed.
     await seedLocalStorage('http://localhost', 'cookie_site_key', 'cookie-site-value');
-    const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+    const spec = writeSpec(); // no baseUrl: only the cookie can bring http://localhost in
+    const r = run(['baseline', 'save', '--env', spec, '--profile', 'qa-a', '--no-wait']);
     expect(await r.done, r.err()).toBe(0);
     const saved = fake.baselines.get('p-a')!.storageState;
     const entry = saved.origins.find((o) => o.origin === 'http://localhost');
@@ -128,14 +163,60 @@ describe('agilelynx baseline save', () => {
   it('save output never shows localStorage keys or values', async () => {
     const origin = 'http://quiet-origin.localhost:4174';
     await seedLocalStorage(origin, LS_KEY, LS_VALUE);
-    writeFileSync(specPath, JSON.stringify({ version: 1, name: 'cli', kernelMajor: major, profiles: ['qa-a'], baseUrl: origin }));
-    const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+    const spec = writeSpec({ baseUrl: origin });
+    const r = run(['baseline', 'save', '--env', spec, '--profile', 'qa-a', '--no-wait']);
     expect(await r.done, r.err()).toBe(0);
     expect(JSON.stringify(fake.baselines.get('p-a'))).toContain(LS_VALUE);
     const all = r.out() + r.err();
     expect(all).not.toContain(LS_KEY);
     expect(all).not.toContain(LS_VALUE);
     expect(all).toMatch(/已保存基线：\d+ 个站点，1 个 cookie/);
+  });
+
+  it('save --no-wait probe never runs a service worker registered on a probed origin', { timeout: 30_000 }, async () => {
+    let hits = 0;
+    const SW = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (e) => {
+  if (new URL(e.request.url).pathname === '/sw-hit') return;
+  e.waitUntil(fetch('/sw-hit', { cache: 'no-store' }).catch(() => {}));
+  e.respondWith(new Response('<!doctype html><p>from sw</p>', { headers: { 'content-type': 'text/html' } }));
+});`;
+    const server: Server = createServer((req, res) => {
+      if (req.url === '/sw-hit') hits++;
+      if (req.url === '/sw.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(SW);
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><p>site</p>');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    seeded.add(origin);
+    try {
+      const browser = await chromium.connectOverCDP(cdp.endpoint);
+      const ctx = browser.contexts()[0]!;
+      const page = await ctx.newPage();
+      await page.goto(`${origin}/`);
+      await page.evaluate(async ([k, v]) => {
+        await navigator.serviceWorker.register('/sw.js');
+        await navigator.serviceWorker.ready;
+        localStorage.setItem(k!, v!);
+      }, [LS_KEY, LS_VALUE]);
+      // Sanity: the worker does intercept navigations of this origin.
+      await page.reload();
+      await expect.poll(() => hits).toBeGreaterThan(0);
+      await page.close();
+      await browser.close();
+      hits = 0;
+
+      const r = run(['baseline', 'save', '--env', writeSpec({ baseUrl: origin }), '--profile', 'qa-a', '--no-wait']);
+      expect(await r.done, r.err()).toBe(0);
+      const saved = fake.baselines.get('p-a')!.storageState;
+      expect(saved.origins.find((o) => o.origin === origin)?.localStorage).toContainEqual({ name: LS_KEY, value: LS_VALUE });
+      await new Promise((res) => setTimeout(res, 300));
+      expect(hits).toBe(0);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((r) => server.close(() => r(undefined)));
+    }
   });
 
   it('save waits for enter', async () => {
@@ -224,6 +305,23 @@ describe('agilelynx baseline save', () => {
     const r = run(['baseline', 'save', '--profile', 'qa-a']);
     expect(await r.done).toBe(2);
     expect(r.err()).toContain('--env');
+  });
+});
+
+describe('mergeOrigins', () => {
+  it('adds missing keys to an existing origin (existing entries win) and appends new origins', () => {
+    const state = {
+      cookies: [],
+      origins: [{ origin: 'https://a.test', localStorage: [{ name: 'k1', value: 'open-page' }] as unknown[] }],
+    };
+    mergeOrigins(state, [
+      { origin: 'https://a.test', localStorage: [{ name: 'k1', value: 'probe' }, { name: 'k2', value: 'v2' }] },
+      { origin: 'https://b.test', localStorage: [{ name: 'k3', value: 'v3' }] },
+    ]);
+    expect(state.origins).toEqual([
+      { origin: 'https://a.test', localStorage: [{ name: 'k1', value: 'open-page' }, { name: 'k2', value: 'v2' }] },
+      { origin: 'https://b.test', localStorage: [{ name: 'k3', value: 'v3' }] },
+    ]);
   });
 });
 

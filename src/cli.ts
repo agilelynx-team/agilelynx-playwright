@@ -81,7 +81,7 @@ function probeOrigins(ctx: BrowserContext, state: StorageState, baseUrl: string 
 }
 
 /** Merge probed localStorage into `state.origins`: entries already there win, missing keys are added. */
-function mergeOrigins(state: StorageState, probed: { origin: string; localStorage: LocalStorageItem[] }[]): void {
+export function mergeOrigins(state: StorageState, probed: { origin: string; localStorage: LocalStorageItem[] }[]): void {
   for (const p of probed) {
     const have = state.origins.find((o) => o.origin === p.origin);
     if (!have) {

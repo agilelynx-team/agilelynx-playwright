@@ -51,8 +51,8 @@ const EMPTY_DOC = { status: 200, contentType: 'text/html', body: '<!doctype html
 
 /**
  * Open a temporary page of `ctx` whose requests are all answered locally with an empty document
- * (the site is never contacted and none of its scripts run), hand it to `fn`, close it whatever
- * happens. `prepare` is awaited on the page before the route goes in.
+ * and service workers kept out (the site is never contacted and none of its scripts run), hand it
+ * to `fn`, close it whatever happens. `prepare` is awaited on the page before the route goes in.
  */
 async function withLocalPage<T>(
   ctx: BrowserContext,
@@ -63,6 +63,11 @@ async function withLocalPage<T>(
   try {
     await prepare?.(page);
     await page.waitForLoadState();
+    // `route` never sees requests a registered service worker answers: tell the network layer of
+    // this page to skip service workers, so no site script runs and nothing goes out.
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setBypassServiceWorker', { bypass: true }); // banned-words: allow CDP method name
     await page.route('**/*', (route) => route.fulfill(EMPTY_DOC));
     return await fn(page);
   } finally {
