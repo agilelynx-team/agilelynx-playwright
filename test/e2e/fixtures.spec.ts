@@ -88,6 +88,19 @@ const meta = (r: ResultInfo) => {
 };
 const baseSpec = () => ({ kernelMajor: major, profiles: ['qa-a', 'qa-b'], viewport: { width: 640, height: 480 } });
 
+test('empty chromiumVersion from the app falls back to the browser version', async () => {
+  const probe = await chromium.connectOverCDP(cdpA.endpoint);
+  const version = probe.version();
+  await probe.close();
+  expect(version).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+  fake.respond('POST', '/profiles/:id/start', 200,
+    { cdpReady: true, cdpEndpoint: cdpA.endpoint, kernelBuild: 0, chromiumVersion: '', warnings: [] }, { times: 1 });
+  const run = await runChild('basic', writeSpec({ ...baseSpec(), profiles: ['qa-a'] }), 1);
+  expect(run.code, run.out).toBe(0);
+  expect(run.results.length).toBeGreaterThan(0);
+  for (const r of run.results) expect(meta(r), r.title).toMatchObject({ kernelBuild: 0, chromiumVersion: version });
+});
+
 test('two workers use two profiles by parallelIndex', async () => {
   const run = await runChild('basic', writeSpec(baseSpec()), 2);
   expect(run.code, run.out).toBe(0);

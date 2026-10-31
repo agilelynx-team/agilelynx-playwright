@@ -279,7 +279,8 @@ async function openAgilelynxSession(
       context,
       browser,
       kernelBuild: started.kernelBuild,
-      chromiumVersion: started.chromiumVersion,
+      // Dev-registered kernels report '' (or nothing): the live browser knows its own version.
+      chromiumVersion: started.chromiumVersion || browser.version(),
       counters,
       replay,
       ...(baseline ? { restoreStorage: () => restoreBaseline(context, baseline, touchedOrigins, replay) } : {}),

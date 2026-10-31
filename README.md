@@ -160,6 +160,7 @@ npx agilelynx doctor [--env <文件>]
 ```
 
 - `baseline save`：启动该 Profile（有窗口）、连接、提示在窗口里准备好登录态后按回车、采集存储并保存为该 Profile 的基线、断开并停止。`--no-wait` 不等回车，立即采集。完成后打印站点数与 cookie 数（不打印内容）。Profile 正被手工窗口占用时报 `profile_busy`。
+  - localStorage 的采集范围：打开着的页面所在站点、cookie 所属站点、Env Spec 的 `baseUrl`。其他站点的 localStorage 只有在按回车时该站点有页面开着才会采集。
 - `doctor`：逐项自检并打印 ✓ / ✗：发现文件、`apiVersion`、Env Spec（给了 `--env` 时）、Profile 是否存在且内核大版本一致、内核是否已安装、授权票状态。某项失败时后续依赖它的项显示「跳过」。
 - 退出码：`0` 成功，`1` 运行失败（`doctor` 有任何 ✗ 也是 `1`），`2` 用法错误（未知命令、缺参数）。
 

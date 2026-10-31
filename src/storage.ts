@@ -4,7 +4,7 @@ import type { StorageState } from './client.js';
 const STORAGE_TYPES = 'local_storage,session_storage,indexeddb,cache_storage,service_workers';
 
 /** http(s) origin of a URL, or undefined for about:, data:, chrome: and the like. */
-function webOrigin(url: string): string | undefined {
+export function webOrigin(url: string): string | undefined {
   try {
     const u = new URL(url);
     return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : undefined;
@@ -42,9 +42,61 @@ export async function gotoRetryingAbort(page: Pick<Page, 'goto'>, url: string): 
   }
 }
 
-interface LocalStorageItem {
+export interface LocalStorageItem {
   name: string;
   value: string;
+}
+
+const EMPTY_DOC = { status: 200, contentType: 'text/html', body: '<!doctype html>' } as const;
+
+/**
+ * Open a temporary page of `ctx` whose requests are all answered locally with an empty document
+ * (the site is never contacted and none of its scripts run), hand it to `fn`, close it whatever
+ * happens. `prepare` is awaited on the page before the route goes in.
+ */
+async function withLocalPage<T>(
+  ctx: BrowserContext,
+  fn: (page: Page) => Promise<T>,
+  prepare?: (page: Page) => Promise<void>,
+): Promise<T> {
+  const page = await ctx.newPage();
+  try {
+    await prepare?.(page);
+    await page.waitForLoadState();
+    await page.route('**/*', (route) => route.fulfill(EMPTY_DOC));
+    return await fn(page);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+/**
+ * Read the localStorage of each http(s) origin in `origins` through one temporary page (see
+ * `withLocalPage`), whether or not a page of that origin is open. Origins with no entries are
+ * left out; an origin that cannot be read is listed in `failed` instead of failing the rest.
+ */
+export async function readLocalStorage(
+  ctx: BrowserContext,
+  origins: Iterable<string>,
+): Promise<{ origins: { origin: string; localStorage: LocalStorageItem[] }[]; failed: string[] }> {
+  const out: { origin: string; localStorage: LocalStorageItem[] }[] = [];
+  const failed: string[] = [];
+  const list = [...new Set([...origins].map(webOrigin).filter((o): o is string => o !== undefined))];
+  if (list.length === 0) return { origins: out, failed };
+  await withLocalPage(ctx, async (page) => {
+    for (const origin of list) {
+      try {
+        await gotoRetryingAbort(page, new URL('/', origin).href);
+        const items = await page.evaluate(() =>
+          Object.entries(localStorage).map(([name, value]) => ({ name, value: String(value) })),
+        );
+        if (items.length > 0) out.push({ origin, localStorage: items });
+      } catch {
+        failed.push(origin);
+      }
+    }
+  });
+  return { origins: out, failed };
 }
 
 /**
@@ -62,11 +114,7 @@ export async function restoreBaseline(
   touchedOrigins: Set<string>,
   prepare?: (page: Page) => Promise<void>,
 ): Promise<void> {
-  const page = await ctx.newPage();
-  try {
-    await prepare?.(page);
-    await page.waitForLoadState();
-    await page.route('**/*', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }));
+  await withLocalPage(ctx, async (page) => {
     // Storage.clearDataForOrigin fails on a browser-level session; it needs a page target.
     const cdp = await ctx.newCDPSession(page);
     await ctx.clearCookies();
@@ -88,9 +136,7 @@ export async function restoreBaseline(
         for (const { name, value } of list) localStorage.setItem(name, value);
       }, items as LocalStorageItem[]);
     }
-  } finally {
-    await page.close().catch(() => {});
-  }
+  }, prepare);
   // Only after success: a failed restore keeps the origins for the next attempt. The temporary
   // page itself only visited baseline origins, which are always cleared.
   touchedOrigins.clear();

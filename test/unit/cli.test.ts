@@ -36,6 +36,22 @@ async function seedBrowser(): Promise<void> {
   await browser.close();
 }
 
+const LS_KEY = 'ls_marker_key_7d1e';
+const LS_VALUE = 'ls-marker-value-3a9f';
+
+/** Write localStorage on `origin` from a temporary page (requests answered locally), then close it. */
+async function seedLocalStorage(origin: string, key: string, value: string): Promise<void> {
+  const browser = await chromium.connectOverCDP(cdp.endpoint);
+  const ctx = browser.contexts()[0]!;
+  const page = await ctx.newPage();
+  await page.route('**/*', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(`${origin}/`);
+  await page.evaluate(([k, v]) => localStorage.setItem(k!, v!), [key, value]);
+  await page.close();
+  expect(ctx.pages().map((p) => p.url())).not.toContainEqual(expect.stringContaining(origin));
+  await browser.close();
+}
+
 beforeAll(async () => {
   cdp = await startCdpBrowser();
   const probe = await chromium.connectOverCDP(cdp.endpoint);
@@ -84,6 +100,42 @@ describe('agilelynx baseline save', () => {
     const saved = fake.baselines.get('p-a')!.storageState;
     expect(saved.cookies).toEqual([expect.objectContaining({ name: SECRET_NAME, value: SECRET_VALUE })]);
     expect(r.out()).toContain('已保存基线：0 个站点，1 个 cookie');
+  });
+
+  it('save --no-wait captures localStorage of the baseUrl origin with no page open', async () => {
+    const origin = 'http://base-origin.localhost:4173';
+    await seedLocalStorage(origin, LS_KEY, LS_VALUE);
+    writeFileSync(specPath, JSON.stringify({ version: 1, name: 'cli', kernelMajor: major, profiles: ['qa-a'], baseUrl: `${origin}/app` }));
+    const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+    expect(await r.done, r.err()).toBe(0);
+    const saved = fake.baselines.get('p-a')!.storageState;
+    const entry = saved.origins.find((o) => o.origin === origin);
+    expect(entry?.localStorage).toContainEqual({ name: LS_KEY, value: LS_VALUE });
+    expect(r.out()).toContain(`已保存基线：${saved.origins.length} 个站点，1 个 cookie`);
+    expect(saved.origins.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('save --no-wait probes the origins of cookie domains (http when not secure)', async () => {
+    // The seeded cookie is on localhost (not secure): http://localhost is probed.
+    await seedLocalStorage('http://localhost', 'cookie_site_key', 'cookie-site-value');
+    const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+    expect(await r.done, r.err()).toBe(0);
+    const saved = fake.baselines.get('p-a')!.storageState;
+    const entry = saved.origins.find((o) => o.origin === 'http://localhost');
+    expect(entry?.localStorage).toContainEqual({ name: 'cookie_site_key', value: 'cookie-site-value' });
+  });
+
+  it('save output never shows localStorage keys or values', async () => {
+    const origin = 'http://quiet-origin.localhost:4174';
+    await seedLocalStorage(origin, LS_KEY, LS_VALUE);
+    writeFileSync(specPath, JSON.stringify({ version: 1, name: 'cli', kernelMajor: major, profiles: ['qa-a'], baseUrl: origin }));
+    const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+    expect(await r.done, r.err()).toBe(0);
+    expect(JSON.stringify(fake.baselines.get('p-a'))).toContain(LS_VALUE);
+    const all = r.out() + r.err();
+    expect(all).not.toContain(LS_KEY);
+    expect(all).not.toContain(LS_VALUE);
+    expect(all).toMatch(/已保存基线：\d+ 个站点，1 个 cookie/);
   });
 
   it('save waits for enter', async () => {

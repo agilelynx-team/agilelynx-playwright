@@ -8,6 +8,8 @@ import { readDiscovery, resolveAppDataDir } from './discovery.js';
 import { loadEnvSpec, type EnvSpec } from './env-spec.js';
 import { AgilelynxError, hintFor } from './errors.js';
 import { connectDefaultContext, startBodyFor, startProfileReady } from './session.js';
+import { readLocalStorage, webOrigin, type LocalStorageItem } from './storage.js';
+import type { BrowserContext } from '@playwright/test';
 
 export interface CliIO {
   stdin: NodeJS.ReadableStream;
@@ -54,6 +56,41 @@ function waitForEnter(stdin: NodeJS.ReadableStream): Promise<void> {
       ),
     );
   });
+}
+
+/**
+ * Origins whose localStorage goes into a baseline (ruling R27): those of open pages, those derived
+ * from the cookies' domains (https, plus http when the cookie is not `secure`) and the Env Spec
+ * `baseUrl`. Over CDP, `storageState()` only sees origins with an open page.
+ */
+function probeOrigins(ctx: BrowserContext, state: StorageState, baseUrl: string | undefined): Set<string> {
+  const urls: string[] = ctx.pages().map((p) => p.url());
+  for (const c of state.cookies as { domain?: unknown; secure?: unknown }[]) {
+    if (typeof c.domain !== 'string' || c.domain === '') continue;
+    const host = c.domain.replace(/^\./, '');
+    urls.push(`https://${host}/`);
+    if (c.secure !== true) urls.push(`http://${host}/`);
+  }
+  if (baseUrl) urls.push(baseUrl);
+  const out = new Set<string>();
+  for (const u of urls) {
+    const o = webOrigin(u);
+    if (o) out.add(o);
+  }
+  return out;
+}
+
+/** Merge probed localStorage into `state.origins`: entries already there win, missing keys are added. */
+function mergeOrigins(state: StorageState, probed: { origin: string; localStorage: LocalStorageItem[] }[]): void {
+  for (const p of probed) {
+    const have = state.origins.find((o) => o.origin === p.origin);
+    if (!have) {
+      state.origins.push({ origin: p.origin, localStorage: p.localStorage });
+      continue;
+    }
+    const keys = new Set((have.localStorage as LocalStorageItem[]).map((i) => i.name));
+    for (const item of p.localStorage) if (!keys.has(item.name)) have.localStorage.push(item);
+  }
 }
 
 async function baselineSave(args: string[], io: CliIO): Promise<number> {
@@ -123,6 +160,11 @@ async function baselineSave(args: string[], io: CliIO): Promise<number> {
       await waitForEnter(io.stdin);
     }
     const state = (await attached.context.storageState()) as StorageState;
+    const probed = await readLocalStorage(attached.context, probeOrigins(attached.context, state, spec.baseUrl));
+    mergeOrigins(state, probed.origins);
+    if (probed.failed.length > 0) {
+      io.stderr.write(`[agilelynx] ${probed.failed.length} 个站点的 localStorage 未能读取，未计入基线\n`);
+    }
     await client.putBaseline(profile.id, state);
     await cleanup();
     io.stdout.write(`已保存基线：${state.origins.length} 个站点，${state.cookies.length} 个 cookie\n`);
