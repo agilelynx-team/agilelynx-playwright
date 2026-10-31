@@ -102,6 +102,12 @@ export interface LicenseStatus {
  */
 export const REQUEST_TIMEOUT_MS = 50_000;
 
+/**
+ * Timeout of `POST /profiles/{id}/start` only: above the app's 60 s cap on the keychain wait, so the
+ * app answers `keychain_timeout` before this side gives up with `app_timeout`.
+ */
+export const START_TIMEOUT_MS = 75_000;
+
 function isConnRefused(err: unknown): boolean {
   const seen = new Set<unknown>();
   const walk = (e: unknown): boolean => {
@@ -128,20 +134,22 @@ const isTimeout = (err: unknown): boolean => err instanceof Error && err.name ==
 export class AppClient {
   readonly #dir: string;
   readonly #timeoutMs: number;
+  readonly #startTimeoutMs: number;
   #port: number;
   #token: string;
 
-  private constructor(dir: string, port: number, token: string, timeoutMs: number) {
+  private constructor(dir: string, port: number, token: string, timeoutMs: number, startTimeoutMs: number) {
     this.#dir = dir;
     this.#port = port;
     this.#token = token;
     this.#timeoutMs = timeoutMs;
+    this.#startTimeoutMs = startTimeoutMs;
   }
 
-  /** `opts.timeoutMs` is for this package's own tests; it defaults to REQUEST_TIMEOUT_MS. */
-  static async connect(dir: string, opts: { timeoutMs?: number } = {}): Promise<AppClient> {
+  /** `opts` are for this package's own tests; they default to REQUEST_TIMEOUT_MS / START_TIMEOUT_MS. */
+  static async connect(dir: string, opts: { timeoutMs?: number; startTimeoutMs?: number } = {}): Promise<AppClient> {
     const { port, token } = await readDiscovery(dir);
-    const client = new AppClient(dir, port, token, opts.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    const client = new AppClient(dir, port, token, opts.timeoutMs ?? REQUEST_TIMEOUT_MS, opts.startTimeoutMs ?? START_TIMEOUT_MS);
     const st: unknown = await client.status();
     // A 200 that is not a JSON object is some other program on a port the app no longer holds.
     if (st === null || typeof st !== 'object' || Array.isArray(st)) {
@@ -176,7 +184,7 @@ export class AppClient {
     return this.#request('GET', '/kernels');
   }
   start(id: string, body: StartBody): Promise<StartResult> {
-    return this.#request('POST', `/profiles/${encodeURIComponent(id)}/start`, body);
+    return this.#request('POST', `/profiles/${encodeURIComponent(id)}/start`, body, true, this.#startTimeoutMs);
   }
   async stop(id: string): Promise<void> {
     await this.#request('POST', `/profiles/${encodeURIComponent(id)}/stop`);
@@ -200,7 +208,7 @@ export class AppClient {
     return this.#request('GET', '/license');
   }
 
-  async #once(method: string, path: string, body: unknown, auth: boolean): Promise<Response> {
+  async #once(method: string, path: string, body: unknown, auth: boolean, timeoutMs: number): Promise<Response> {
     const headers: Record<string, string> = {};
     if (auth) headers['authorization'] = `Bearer ${this.#token}`;
     let payload: string | undefined;
@@ -208,7 +216,7 @@ export class AppClient {
       headers['content-type'] = 'application/json';
       payload = JSON.stringify(body);
     }
-    const init: RequestInit = { method, headers, signal: AbortSignal.timeout(this.#timeoutMs) };
+    const init: RequestInit = { method, headers, signal: AbortSignal.timeout(timeoutMs) };
     if (payload !== undefined) init.body = payload;
     return fetch(`http://127.0.0.1:${this.#port}/api/v1${path}`, init);
   }
@@ -224,13 +232,13 @@ export class AppClient {
    * processed: connection refused, or a 401 (Bearer rejected). Any other failure
    * is not retried, so non-idempotent calls never run twice.
    */
-  async #request<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
+  async #request<T>(method: string, path: string, body?: unknown, auth = true, timeoutMs = this.#timeoutMs): Promise<T> {
     let res: Response | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        res = await this.#once(method, path, body, auth);
+        res = await this.#once(method, path, body, auth, timeoutMs);
       } catch (err) {
-        if (isTimeout(err)) throw timedOut(method, path, this.#timeoutMs);
+        if (isTimeout(err)) throw timedOut(method, path, timeoutMs);
         if (!isConnRefused(err)) throw notRunning('连接失败');
         if (attempt === 1) throw notRunning('连接被拒绝');
         await this.#reload(); // throws app_not_running when files are gone
@@ -250,7 +258,7 @@ export class AppClient {
       text = await r.text();
     } catch (err) {
       // The same timeout signal covers a body that stalls after the headers.
-      if (isTimeout(err)) throw timedOut(method, path, this.#timeoutMs);
+      if (isTimeout(err)) throw timedOut(method, path, timeoutMs);
       throw notRunning('连接中断');
     }
     let parsed: unknown;

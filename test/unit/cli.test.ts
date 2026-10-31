@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main, mergeOrigins } from '../../src/cli.js';
 import { startCdpBrowser, type CdpBrowser } from '../cdp-browser.js';
 import { startFakeApp, type FakeApp } from '../fake-app.js';
@@ -266,6 +266,41 @@ self.addEventListener('fetch', (e) => {
       'POST /profiles/p-a/stop',
     ]);
     expect(fake.baselines.size).toBe(0);
+  });
+
+  const KC_BODY = { error: { code: 'keychain_timeout', message: '读取档案密钥超时' } };
+  const KC_HINT = '应用在等系统钥匙串授权：在系统授权框里点「允许」或「始终允许」';
+
+  it('keychain_timeout once: warns once, starts again, saves', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      fake.respond('POST', '/profiles/:id/start', 503, KC_BODY, { times: 1 });
+      const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+      expect(await r.done, r.err()).toBe(0);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain(KC_HINT);
+      expect(calls().filter((c) => c === 'POST /profiles/p-a/start')).toHaveLength(2);
+      expect(fake.baselines.size).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keychain_timeout twice: fails with the hint and stops the profile', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      fake.respond('POST', '/profiles/:id/start', 503, KC_BODY);
+      const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+      expect(await r.done).toBe(1);
+      expect(r.err()).toContain('keychain_timeout');
+      expect(r.err()).toContain(KC_HINT);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(calls().filter((c) => c === 'POST /profiles/p-a/start')).toHaveLength(2);
+      expect(calls().at(-1)).toBe('POST /profiles/p-a/stop');
+      expect(fake.baselines.size).toBe(0);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('profile_busy tells the user to close the manual window', async () => {

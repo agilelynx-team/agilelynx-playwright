@@ -71,11 +71,11 @@ import { test, expect } from '@agilelynx/playwright';
 
 ## Env Spec
 
-一个 JSON 文件，版本 `1`，描述「用哪个浏览器内核大版本、哪些 Profile、什么运行环境」。编辑器补全用 `$schema`：
+一个 JSON 文件，版本 `1`，描述「用哪个浏览器内核大版本、哪些 Profile、什么运行环境」。编辑器补全用 `$schema`。下面的 Env Spec 放在 `envs/` 子目录（如 `envs/m152-qa.env.json`），所以路径是 `../node_modules/…`；`$schema` 的路径相对于 Env Spec 文件本身，文件在项目根目录时写 `./node_modules/…`，更深一层再多一个 `../`：
 
 ```json
 {
-  "$schema": "./node_modules/@agilelynx/playwright/schema/env-spec.schema.json",
+  "$schema": "../node_modules/@agilelynx/playwright/schema/env-spec.schema.json",
   "version": 1,
   "name": "m152-qa",
   "kernelMajor": 152,
@@ -172,7 +172,7 @@ npx agilelynx doctor [--env <文件>]
 - `kernel_missing`：所需浏览器内核未安装；
 - `unsupported_platform`：当前平台没有默认应用数据目录。
 
-以下情形**从不** fallback，会原样报错：授权票问题（`ticket_unavailable`）、`profile_busy`、`app_timeout` 以及 Profile、Env Spec 的各类错误。它们是需要你处理的状态，不该被静默绕开。
+以下情形**从不** fallback，会原样报错：授权票问题（`ticket_unavailable`）、`profile_busy`、`app_timeout`、`keychain_timeout` 以及 Profile、Env Spec 的各类错误。它们是需要你处理的状态，不该被静默绕开。
 
 fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`browser` fixture 仍不可用，`baseUrl` 由 Playwright 原生 `baseURL` 套用。`headless` 在 `agilelynx.headless` 未设置时沿用 Playwright 的 `headless`（缺省 `true`），因此没有显示器的 CI 也能跑。
 
@@ -184,6 +184,7 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 |---|---|---|
 | `app_not_running` | 找不到发现文件、端口连不上，或端口上不是 Agilelynx 应用 | 打开 Agilelynx 应用；或设 `fallback: 'playwright'` |
 | `app_timeout` | 应用接了连接但在时限内没有响应 | 应用无响应：详情见应用日志 |
+| `keychain_timeout` | 应用读取 Profile 密钥时，系统钥匙串等了超过 60 秒（多为授权框没人点）。包会先打印一行警告并把启动重试一次；再失败才报此错误，从不 fallback | 应用在等系统钥匙串授权：在系统授权框里点「允许」或「始终允许」 |
 | `unauthorized` | 应用拒绝了本地 API 鉴权 | 应用已重启？重跑测试 |
 | `app_too_old` | 应用的本地 API `apiVersion` 低于 2 | 更新 Agilelynx 应用 |
 | `env_spec_invalid` | Env Spec 读不了或不合格；`workers` 超过 `profiles` 个数；没配置 `envSpec` 也没设 `AGILELYNX_ENV` | 检查 Env Spec 文件内容，参考 schema（出错的键会在提示里点名） |

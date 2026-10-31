@@ -49,6 +49,8 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
       return extra.kernelMajor === undefined
         ? '在应用内核页下载所需的浏览器内核'
         : `在应用内核页下载浏览器内核 M${extra.kernelMajor}`;
+    case 'keychain_timeout':
+      return '应用在等系统钥匙串授权：在系统授权框里点「允许」或「始终允许」';
     case 'profile_busy':
       return '关掉该 Profile 的手工窗口';
     case 'baseline_missing':

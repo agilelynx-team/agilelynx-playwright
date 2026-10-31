@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AppClient, REQUEST_TIMEOUT_MS } from '../../src/client.js';
+import { AppClient, REQUEST_TIMEOUT_MS, START_TIMEOUT_MS } from '../../src/client.js';
 import { readDiscovery, resolveAppDataDir } from '../../src/discovery.js';
 import { AgilelynxError, hintFor } from '../../src/errors.js';
 import { WORKER_SETUP_TIMEOUT_MS } from '../../src/session.js';
@@ -255,7 +255,7 @@ describe('request timeout', () => {
       // anything else: never answered
     });
     try {
-      const c = await AppClient.connect(app.dir, { timeoutMs: 200 });
+      const c = await AppClient.connect(app.dir, { timeoutMs: 200, startTimeoutMs: 200 });
       const e = await code(c.start('p-a', { headless: true, runtime: {} }));
       expect(e).toBeInstanceOf(AgilelynxError);
       expect(e.code).toBe('app_timeout');
@@ -281,9 +281,9 @@ describe('request timeout', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  it('request timeout leaves room for start + stop inside the worker setup timeout', () => {
-    // A hung start times out, then close() sends stop, which may hang as long: both must fit.
-    expect(2 * REQUEST_TIMEOUT_MS).toBeLessThan(WORKER_SETUP_TIMEOUT_MS);
+  it('start timeouts leave room for a retried start + stop + connect inside the worker setup timeout', () => {
+    // keychain_timeout retries start once; a hung stop may then take a full ordinary timeout.
+    expect(2 * START_TIMEOUT_MS + REQUEST_TIMEOUT_MS).toBeLessThan(WORKER_SETUP_TIMEOUT_MS);
   });
   it('hintFor app_timeout', () => {
     expect(hintFor('app_timeout')).toBe('应用无响应：详情见应用日志');

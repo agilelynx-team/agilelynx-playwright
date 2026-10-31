@@ -45,8 +45,11 @@ export interface WorkerSession {
   close(): Promise<void>;
 }
 
-/** Timeout of the worker fixture that opens the session (index.ts); REST requests stay well under it. */
-export const WORKER_SETUP_TIMEOUT_MS = 120_000;
+/**
+ * Timeout of the worker fixture that opens the session (index.ts). It covers two `start` requests
+ * (START_TIMEOUT_MS each: a keychain_timeout retry), one `stop`, and connectOverCDP, with margin.
+ */
+export const WORKER_SETUP_TIMEOUT_MS = 240_000;
 
 /**
  * Codes that mean "no usable app or kernel here", the only ones `fallback: 'playwright'` covers
@@ -131,14 +134,26 @@ export async function connectDefaultContext(
   }
 }
 
+const isKeychainTimeout = (e: unknown): boolean => e instanceof AgilelynxError && e.code === 'keychain_timeout';
+
+/**
+ * One `start`. On `keychain_timeout` (the app waited over 60 s for a keychain authorization) warn
+ * and start once more; a second `keychain_timeout` is thrown to the caller.
+ */
 async function startProfile(client: AppClient, id: string, body: StartBody, spec: EnvSpec): Promise<StartResult> {
-  try {
-    return await client.start(id, body);
-  } catch (e) {
-    if (e instanceof AgilelynxError && e.code === 'kernel_missing') {
-      e.hint = hintFor('kernel_missing', undefined, { kernelMajor: spec.kernelMajor });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await client.start(id, body);
+    } catch (e) {
+      if (isKeychainTimeout(e) && attempt === 0) {
+        warn(hintFor('keychain_timeout'));
+        continue;
+      }
+      if (e instanceof AgilelynxError && e.code === 'kernel_missing') {
+        e.hint = hintFor('kernel_missing', undefined, { kernelMajor: spec.kernelMajor });
+      }
+      throw e;
     }
-    throw e;
   }
 }
 
@@ -156,7 +171,14 @@ export async function startProfileReady(
   spec: EnvSpec,
   stop: () => Promise<void>,
 ): Promise<StartResult & { cdpEndpoint: string }> {
-  let started = await startProfile(client, profile.id, body, spec);
+  let started: StartResult;
+  try {
+    started = await startProfile(client, profile.id, body, spec);
+  } catch (e) {
+    // The app may still be waiting on the keychain for this Profile; a stop is queued behind it.
+    if (isKeychainTimeout(e)) await stop();
+    throw e;
+  }
   try {
     if (!started.cdpReady) {
       await client.stop(profile.id);

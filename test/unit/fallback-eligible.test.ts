@@ -9,7 +9,7 @@ describe("fallback: 'playwright' eligibility (package spec §3.4)", () => {
     for (const c of ['app_not_running', 'kernel_missing', 'unsupported_platform']) expect(fallbackEligible(err(c)), c).toBe(true);
   });
   it('an app that does not answer, ticket and Profile errors never fall back', () => {
-    for (const c of ['app_timeout', 'ticket_unavailable', 'profile_busy', 'unauthorized', 'app_too_old', 'internal', 'env_spec_invalid']) {
+    for (const c of ['app_timeout', 'ticket_unavailable', 'profile_busy', 'unauthorized', 'app_too_old', 'internal', 'env_spec_invalid', 'keychain_timeout']) {
       expect(fallbackEligible(err(c)), c).toBe(false);
     }
     expect(fallbackEligible(new Error('x'))).toBe(false);
