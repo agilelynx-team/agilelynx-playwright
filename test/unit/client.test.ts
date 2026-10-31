@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppClient, REQUEST_TIMEOUT_MS, START_TIMEOUT_MS } from '../../src/client.js';
 import { readDiscovery, resolveAppDataDir } from '../../src/discovery.js';
 import { AgilelynxError, hintFor } from '../../src/errors.js';
-import { WORKER_SETUP_TIMEOUT_MS } from '../../src/session.js';
+import { CONNECT_RESERVE_MS, WORKER_SETUP_TIMEOUT_MS } from '../../src/session.js';
 import { startFakeApp, type FakeApp } from '../fake-app.js';
 
 let fake: FakeApp;
@@ -282,7 +282,7 @@ describe('request timeout', () => {
     }
   });
   it('the start timeout stays below the setup deadline so a keychain retry fits', () => {
-    expect(2 * START_TIMEOUT_MS).toBeLessThanOrEqual(WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS);
+    expect(2 * START_TIMEOUT_MS).toBeLessThanOrEqual(WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS - CONNECT_RESERVE_MS);
   });
   it('hintFor app_timeout', () => {
     expect(hintFor('app_timeout')).toBe('应用无响应：详情见应用日志');

@@ -10,6 +10,7 @@ import { AgilelynxError, hintFor } from '../../src/errors.js';
 import {
   fallbackEligible,
   openWorkerSession,
+  CONNECT_RESERVE_MS,
   setupDeadline,
   startProfileReady,
   WORKER_SETUP_TIMEOUT_MS,
@@ -100,7 +101,7 @@ describe('start request timeout', () => {
     // stop (<= REQUEST) then ends by open + WORKER. The longest honest sequence, start + keychain
     // retry (2 * START), ends well before that deadline and is allowed.
     const t0 = 1_000_000;
-    expect(setupDeadline(t0) - t0).toBe(WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS);
+    expect(setupDeadline(t0) - t0).toBe(WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS - CONNECT_RESERVE_MS);
     expect(2 * START_TIMEOUT_MS).toBeLessThanOrEqual(setupDeadline(t0) - t0);
     // start + keychain retry + cdpReady stop + second start would not fit: the guard refuses it.
     expect(2 * START_TIMEOUT_MS + REQUEST_TIMEOUT_MS + START_TIMEOUT_MS).toBeGreaterThan(setupDeadline(t0) - t0);

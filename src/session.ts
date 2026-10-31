@@ -136,13 +136,16 @@ export async function connectDefaultContext(
 
 const isKeychainTimeout = (e: unknown): boolean => e instanceof AgilelynxError && e.code === 'keychain_timeout';
 
+/** Reserve for connectOverCDP and context setup after the last start. */
+export const CONNECT_RESERVE_MS = 20_000;
+
 /**
  * Latest moment a retry or extra `start` may begin, computed once per open: the setup timeout
- * minus one request timeout, which is what the cleanup `stop` needs. A `start` may only begin when
+ * minus one request timeout (the cleanup `stop`) minus CONNECT_RESERVE_MS. A `start` may only begin when
  * it can finish (START_TIMEOUT_MS) before this moment, so cleanup always has time to run.
  */
 export function setupDeadline(now: number = Date.now()): number {
-  return now + WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS;
+  return now + WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS - CONNECT_RESERVE_MS;
 }
 
 export interface StartReadyOptions {
