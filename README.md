@@ -67,6 +67,8 @@ import { test, expect } from '@agilelynx/playwright';
 - `envSpec` 与 `AGILELYNX_ENV`：相对配置文件所在目录；
 - 命令行 `--env`：相对当前工作目录。
 
+命令行（`baseline save`、`doctor`）不读 `use.agilelynx.appDataDir`，只认环境变量 `AGILELYNX_APP_DATA_DIR` 和系统默认目录；应用数据目录不在默认位置时，运行命令行前请设置该环境变量。
+
 ## Env Spec
 
 一个 JSON 文件，版本 `1`，描述「用哪个浏览器内核大版本、哪些 Profile、什么运行环境」。编辑器补全用 `$schema`：
@@ -107,7 +109,11 @@ import { test, expect } from '@agilelynx/playwright';
 
 `freshStorage: true` 时，每个测试开始前把 Profile 的存储恢复到基线：
 
-- 清除：cookie，以及当前已打开页面所在站点与基线站点的 localStorage、sessionStorage、IndexedDB、Cache Storage、Service Worker；
+- 清除：全部 cookie；以及下列三类站点的 localStorage、sessionStorage、IndexedDB、Cache Storage、Service Worker（取并集）：
+  - 基线里的站点；
+  - 上次恢复以来主框架导航到过的每个 http(s) 站点，包括弹出页和已经关闭的页面；
+  - 仍然打开着的页面所在站点；
+  只存在于跨站 iframe 里的存储不被追踪，不会被清除；
 - 恢复：基线里的 cookie 与各站点的 localStorage。sessionStorage 与 IndexedDB 不属于基线，清空即可；
 - 只对使用 `context` / `page` 的测试生效；
 - 恢复期间会短暂出现一个临时标签页（不访问被测站点），随后关闭；
@@ -117,7 +123,7 @@ import { test, expect } from '@agilelynx/playwright';
 
 保存基线：先用 `npx agilelynx baseline save --env <文件> --profile <名>` 启动有窗口的 Profile，在窗口里准备好登录态后回到终端按回车，包采集当前存储并交给应用。详见 [命令行](#命令行)。
 
-性能：每个测试多出一次恢复，实测约为（来源 `docs/spikes/fresh-storage.md`）
+性能：每个测试多出一次恢复，实测约为（本机为 Apple M4 Pro，CI 为 GitHub 托管机）
 
 | 环境 | 每个测试 |
 |---|---|

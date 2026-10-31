@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = dirname(here);
 const ALLOW_MARK = 'banned-words: allow';
-const SCAN_PATHS = ['src', 'README.md', 'schema'];
+const SCAN_PATHS = ['src', 'README.md', 'CHANGELOG.md', 'schema'];
 // Package-only additions. scripts/banned-words.txt stays a byte-identical copy of the app's list.
 export const EXTRA_WORDS = ['agilelogin'];
 
