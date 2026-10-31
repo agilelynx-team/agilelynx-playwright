@@ -277,8 +277,9 @@ self.addEventListener('fetch', (e) => {
       fake.respond('POST', '/profiles/:id/start', 503, KC_BODY, { times: 1 });
       const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
       expect(await r.done, r.err()).toBe(0);
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]![0])).toContain(KC_HINT);
+      expect(r.err().split(KC_HINT).length - 1).toBe(1);
+      expect(r.err()).toContain(`[agilelynx] ${KC_HINT}`);
+      expect(warn).not.toHaveBeenCalled();
       expect(calls().filter((c) => c === 'POST /profiles/p-a/start')).toHaveLength(2);
       expect(fake.baselines.size).toBe(1);
     } finally {
@@ -294,7 +295,8 @@ self.addEventListener('fetch', (e) => {
       expect(await r.done).toBe(1);
       expect(r.err()).toContain('keychain_timeout');
       expect(r.err()).toContain(KC_HINT);
-      expect(warn).toHaveBeenCalledTimes(1);
+      expect(r.err().split(KC_HINT).length - 1).toBe(2); // the warning, then the error hint
+      expect(warn).not.toHaveBeenCalled();
       expect(calls().filter((c) => c === 'POST /profiles/p-a/start')).toHaveLength(2);
       expect(calls().at(-1)).toBe('POST /profiles/p-a/stop');
       expect(fake.baselines.size).toBe(0);

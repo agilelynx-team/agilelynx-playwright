@@ -281,9 +281,8 @@ describe('request timeout', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  it('start timeouts leave room for a retried start + stop + connect inside the worker setup timeout', () => {
-    // keychain_timeout retries start once; a hung stop may then take a full ordinary timeout.
-    expect(2 * START_TIMEOUT_MS + REQUEST_TIMEOUT_MS).toBeLessThan(WORKER_SETUP_TIMEOUT_MS);
+  it('the start timeout stays below the setup deadline so a keychain retry fits', () => {
+    expect(2 * START_TIMEOUT_MS).toBeLessThanOrEqual(WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS);
   });
   it('hintFor app_timeout', () => {
     expect(hintFor('app_timeout')).toBe('应用无响应：详情见应用日志');

@@ -10,6 +10,7 @@ import { AgilelynxError, hintFor } from '../../src/errors.js';
 import {
   fallbackEligible,
   openWorkerSession,
+  setupDeadline,
   startProfileReady,
   WORKER_SETUP_TIMEOUT_MS,
 } from '../../src/session.js';
@@ -94,8 +95,49 @@ describe('start request timeout', () => {
     expect(START_TIMEOUT_MS).toBe(75_000);
     expect(REQUEST_TIMEOUT_MS).toBe(50_000);
   });
-  it('two starts, a stop and connect fit in the worker setup timeout', () => {
-    expect(2 * START_TIMEOUT_MS + REQUEST_TIMEOUT_MS).toBeLessThan(WORKER_SETUP_TIMEOUT_MS);
+  it('the latest start end plus the cleanup stop fit in the worker setup timeout', () => {
+    // Starts begin only if they end before setupDeadline() = open + WORKER - REQUEST; the cleanup
+    // stop (<= REQUEST) then ends by open + WORKER. The longest honest sequence, start + keychain
+    // retry (2 * START), ends well before that deadline and is allowed.
+    const t0 = 1_000_000;
+    expect(setupDeadline(t0) - t0).toBe(WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS);
+    expect(2 * START_TIMEOUT_MS).toBeLessThanOrEqual(setupDeadline(t0) - t0);
+    // start + keychain retry + cdpReady stop + second start would not fit: the guard refuses it.
+    expect(2 * START_TIMEOUT_MS + REQUEST_TIMEOUT_MS + START_TIMEOUT_MS).toBeGreaterThan(setupDeadline(t0) - t0);
+  });
+
+  it('a retry that cannot finish before the deadline is skipped; stop is still sent', async () => {
+    fake.respond('POST', '/profiles/:id/start', 503, KC);
+    const client = await AppClient.connect(fake.dir);
+    const stop = vi.fn(async () => {});
+    const e = (await startProfileReady(client, profile, {}, spec, stop, { deadline: Date.now() }).catch((x: unknown) => x)) as AgilelynxError;
+    expect(e.code).toBe('keychain_timeout');
+    expect(calls()).toEqual(['start']);
+    expect(warn).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('cdpReady:false then keychain_timeout on the second start: no keychain retry, stop called', async () => {
+    const client = await AppClient.connect(fake.dir);
+    const stop = vi.fn(async () => {});
+    // Newest override first: the first start answers cdpReady:false, the second keychain_timeout.
+    fake.respond('POST', '/profiles/:id/start', 503, KC, { times: 1 });
+    fake.respond('POST', '/profiles/:id/start', 200,
+      { cdpReady: false, kernelBuild: 5, chromiumVersion: '152.0.7977.140', warnings: [] }, { times: 1 });
+    const e = (await startProfileReady(client, profile, {}, spec, stop).catch((x: unknown) => x)) as AgilelynxError;
+    expect(e.code).toBe('keychain_timeout');
+    expect(calls()).toEqual(['start', 'stop', 'start']);
+    expect(warn).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('warn callback replaces the default sink', async () => {
+    fake.respond('POST', '/profiles/:id/start', 503, KC, { times: 1 });
+    const client = await AppClient.connect(fake.dir);
+    const lines: string[] = [];
+    await startProfileReady(client, profile, {}, spec, async () => {}, { warn: (m) => lines.push(m) });
+    expect(lines).toEqual([HINT]);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   async function slowApp(delayMs: number): Promise<{ dir: string; close(): Promise<void> }> {

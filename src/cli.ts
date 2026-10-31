@@ -135,7 +135,9 @@ async function baselineSave(args: string[], io: CliIO): Promise<number> {
   // Same start as a worker session, including the cdpReady:false stop-and-retry.
   let started;
   try {
-    started = await startProfileReady(client, profile, startBodyFor(spec, false), spec, stop);
+    started = await startProfileReady(client, profile, startBodyFor(spec, false), spec, stop, {
+      warn: (m) => void io.stderr.write(`[agilelynx] ${m}\n`),
+    });
   } catch (e) {
     if (e instanceof AgilelynxError && e.code === 'profile_busy') e.hint = '请先关闭该身份的手工窗口';
     throw e;

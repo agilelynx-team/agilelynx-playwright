@@ -1,5 +1,5 @@
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { AppClient, type StartBody, type StartResult, type StorageState } from './client.js';
+import { AppClient, REQUEST_TIMEOUT_MS, START_TIMEOUT_MS, type StartBody, type StartResult, type StorageState } from './client.js';
 import { resolveAppDataDir } from './discovery.js';
 import { loadEnvSpec, type EnvSpec } from './env-spec.js';
 import { AgilelynxError, hintFor } from './errors.js';
@@ -137,32 +137,38 @@ export async function connectDefaultContext(
 const isKeychainTimeout = (e: unknown): boolean => e instanceof AgilelynxError && e.code === 'keychain_timeout';
 
 /**
- * One `start`. On `keychain_timeout` (the app waited over 60 s for a keychain authorization) warn
- * and start once more; a second `keychain_timeout` is thrown to the caller.
+ * Latest moment a retry or extra `start` may begin, computed once per open: the setup timeout
+ * minus one request timeout, which is what the cleanup `stop` needs. A `start` may only begin when
+ * it can finish (START_TIMEOUT_MS) before this moment, so cleanup always has time to run.
  */
-async function startProfile(client: AppClient, id: string, body: StartBody, spec: EnvSpec): Promise<StartResult> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await client.start(id, body);
-    } catch (e) {
-      if (isKeychainTimeout(e) && attempt === 0) {
-        warn(hintFor('keychain_timeout'));
-        continue;
-      }
-      if (e instanceof AgilelynxError && e.code === 'kernel_missing') {
-        e.hint = hintFor('kernel_missing', undefined, { kernelMajor: spec.kernelMajor });
-      }
-      throw e;
-    }
+export function setupDeadline(now: number = Date.now()): number {
+  return now + WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS;
+}
+
+export interface StartReadyOptions {
+  /** Warning sink; workers use `warn`, the CLI writes to its own stderr. */
+  warn?: (msg: string) => void;
+  /** Defaults to `setupDeadline()` taken when the call begins. */
+  deadline?: number;
+}
+
+const fitsBefore = (deadline: number, extraMs = 0): boolean => Date.now() + extraMs + START_TIMEOUT_MS <= deadline;
+
+function kernelHint(e: unknown, spec: EnvSpec): void {
+  if (e instanceof AgilelynxError && e.code === 'kernel_missing') {
+    e.hint = hintFor('kernel_missing', undefined, { kernelMajor: spec.kernelMajor });
   }
 }
 
 /**
- * Start a Profile until its CDP endpoint is ready (package spec §3.2 step 2): on `cdpReady:false`
- * stop it and start once more. When the first `start` fails nothing is running and nothing is
- * stopped; once it has succeeded, any later failure calls `stop` (which must not throw) before
- * rethrowing, so the caller only owns cleanup after this returns. Used by worker sessions and by
- * `agilelynx baseline save`.
+ * Start a Profile until its CDP endpoint is ready (package spec §3.2 step 2). Only the first
+ * `start` may be retried, and only once, on `keychain_timeout` (the app waited over 60 s for a
+ * keychain authorization), with a warning; a second one is thrown. On `cdpReady:false` stop it and
+ * start once more with a single plain start (no keychain retry). When the first `start` fails
+ * nothing is running (after `keychain_timeout` a best-effort `stop` is still sent, since the app
+ * may be waiting); once it has succeeded, any later failure calls `stop` (which must not throw)
+ * before rethrowing, so the caller only owns cleanup after this returns. No retry or extra start
+ * begins unless it can end before `deadline`. Used by worker sessions and by `agilelynx baseline save`.
  */
 export async function startProfileReady(
   client: AppClient,
@@ -170,19 +176,37 @@ export async function startProfileReady(
   body: StartBody,
   spec: EnvSpec,
   stop: () => Promise<void>,
+  opts: StartReadyOptions = {},
 ): Promise<StartResult & { cdpEndpoint: string }> {
+  const say = opts.warn ?? warn;
+  const deadline = opts.deadline ?? setupDeadline();
   let started: StartResult;
   try {
-    started = await startProfile(client, profile.id, body, spec);
+    try {
+      started = await client.start(profile.id, body);
+    } catch (e) {
+      if (!isKeychainTimeout(e) || !fitsBefore(deadline)) throw e;
+      say(hintFor('keychain_timeout'));
+      started = await client.start(profile.id, body);
+    }
   } catch (e) {
+    kernelHint(e, spec);
     // The app may still be waiting on the keychain for this Profile; a stop is queued behind it.
     if (isKeychainTimeout(e)) await stop();
     throw e;
   }
   try {
     if (!started.cdpReady) {
+      if (!fitsBefore(deadline, REQUEST_TIMEOUT_MS)) {
+        throw new AgilelynxError('internal', `Profile「${profile.name}」启动后 CDP 未就绪，剩余时间不足以重试`, hintFor('internal'));
+      }
       await client.stop(profile.id);
-      started = await startProfile(client, profile.id, body, spec);
+      try {
+        started = await client.start(profile.id, body);
+      } catch (e) {
+        kernelHint(e, spec);
+        throw e;
+      }
     }
     if (!started.cdpReady || !started.cdpEndpoint) {
       throw new AgilelynxError('internal', `Profile「${profile.name}」启动后 CDP 仍未就绪（已重试一次）`, hintFor('internal'));
