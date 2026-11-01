@@ -47,8 +47,8 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
       return '在 Agilelynx 应用「档案」页新建或修改 Profile';
     case 'kernel_missing':
       return extra.kernelMajor === undefined
-        ? '在 Agilelynx 应用「测试场景」页的「浏览器版本」标签下载所需的浏览器内核'
-        : `在 Agilelynx 应用「测试场景」页的「浏览器版本」标签下载浏览器内核 M${extra.kernelMajor}`;
+        ? '在 Agilelynx 应用「测试场景」页的「浏览器版本」标签安装所需的浏览器内核'
+        : `在 Agilelynx 应用「测试场景」页的「浏览器版本」标签安装浏览器内核 M${extra.kernelMajor}`;
     case 'keychain_timeout':
       return '应用在等系统钥匙串授权：在系统授权框里点「允许」或「始终允许」';
     case 'profile_busy':

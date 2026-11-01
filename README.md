@@ -213,7 +213,7 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `env_spec_invalid` | Env Spec 读不了或不合格；`workers` 超过 `profiles` 个数；没配置 `envSpec` 也没设 `AGILELYNX_ENV` | 检查 Env Spec 文件内容，参考 schema（出错的键会在提示里点名） |
 | `profile_not_found` | 应用里没有 Env Spec 指定名字的 Profile | 在 Agilelynx 应用「档案」页新建或修改 Profile |
 | `profile_kernel_mismatch` | Profile 的浏览器内核大版本与 `kernelMajor` 不一致 | 在 Agilelynx 应用「档案」页新建或修改 Profile |
-| `kernel_missing` | 所需浏览器内核未安装 | 在 Agilelynx 应用「测试场景」页的「浏览器版本」标签下载浏览器内核 M`<major>` |
+| `kernel_missing` | 所需浏览器内核未安装 | 在 Agilelynx 应用「测试场景」页的「浏览器版本」标签安装浏览器内核 M`<major>` |
 | `kernel_mismatch` | 连上的浏览器内核实际大版本与 `kernelMajor` 不一致，拒绝运行 | 检查 Profile 使用的浏览器内核大版本 |
 | `profile_busy` | 该 Profile 正被手工窗口占用 | 关掉该 Profile 的手工窗口 |
 | `baseline_missing` | `freshStorage` 需要基线但 Profile 还没有 | 运行提示里给出的 `npx agilelynx baseline save --env … --profile …` |

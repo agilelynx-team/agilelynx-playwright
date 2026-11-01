@@ -177,7 +177,7 @@ test('kernel_missing hint names the major', async () => {
   const run = await runChild('basic', writeSpec(baseSpec()), 1);
   expect(run.code).toBe(1);
   expect(run.out).toContain('所需的浏览器内核未安装');
-  expect(run.out).toContain(`在 Agilelynx 应用「测试场景」页的「浏览器版本」标签下载浏览器内核 M${major}`);
+  expect(run.out).toContain(`在 Agilelynx 应用「测试场景」页的「浏览器版本」标签安装浏览器内核 M${major}`);
 });
 
 test('kernel major mismatch error', async () => {
