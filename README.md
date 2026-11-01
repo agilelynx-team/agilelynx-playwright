@@ -1,10 +1,33 @@
+![Agilelynx](https://agilelynx.dev/brand/lockup-2x.png)
+
 # @agilelynx/playwright
 
-在 Agilelynx 桌面应用里钉住的浏览器内核与身份（Profile）上跑 Playwright 测试。包提供：
+在 Agilelynx 桌面应用里钉住的浏览器内核与档案（Profile）上跑 Playwright 测试。包提供：
 
 - `test` / `expect`：替换 `@playwright/test` 的导入，`context` / `page` fixture 连到应用启动的 Profile；
-- reporter：把运行与每个用例的结果登记到应用的「运行」页；
+- reporter：把运行与每个用例的结果登记到应用的「测试报告」页；
 - `agilelynx` 命令行：保存登录态基线、环境自检。
+
+## 术语
+
+包的 API、文件名与本地 REST 用英文术语；应用界面用下列名称。
+
+| 包里的术语 | 应用界面（English） | 应用界面（中文） |
+|---|---|---|
+| Env Spec | Test scenario | 测试场景 |
+| Profile | Profile | 档案 |
+| baseline（基线） | Sign-in state | 登录态 |
+| kernel（浏览器内核） | Browser version | 浏览器版本 |
+| run | Test report | 测试报告 |
+| ticket | License ticket | 授权票 |
+| install-id | Device ID | 设备码 |
+
+应用侧栏有四项，底部是账号：
+
+- 「档案」（Profiles，页头 Browser profiles）：新建、删除 Profile；
+- 「测试场景」（Scenarios，页头 Test scenarios）：Env Spec 所在，含「浏览器版本」标签页；
+- 「接入」（Connect，页头 Connect tools）：Playwright 插件、CDP、MCP 卡片；
+- 「测试报告」（Reports，页头 Test reports）：reporter 登记的运行显示在这里。
 
 ## 要求
 
@@ -44,7 +67,7 @@ export default defineConfig<AgilelynxOptions>({
 import { test, expect } from '@agilelynx/playwright';
 ```
 
-`@playwright/test` 的其余导出（`Page`、`Locator`、`devices`、`defineConfig` 等）也从本包原样再导出。之后切换浏览器内核版本或身份，只改 `agilelynx.envSpec` 指向的文件。
+`@playwright/test` 的其余导出（`Page`、`Locator`、`devices`、`defineConfig` 等）也从本包原样再导出。之后切换浏览器内核版本或 Profile，只改 `agilelynx.envSpec` 指向的文件。
 
 ### 选项 `use.agilelynx`
 
@@ -90,15 +113,15 @@ import { test, expect } from '@agilelynx/playwright';
 
 （包也导出 `@agilelynx/playwright/env-spec.schema.json`，供支持包导出路径的工具引用。）
 
-必填：`version`、`name`（1–64 字）、`kernelMajor`（整数 ≥ 1）、`profiles`（Profile 名数组，不重复）。可选运行层键：`timezoneId`、`locale`、`viewport`、`colorScheme`（`light` / `dark`）、`reducedMotion`（`reduce` / `no-preference`）、`geolocation`（`latitude`、`longitude`、可选 `accuracy`）、`baseUrl`（`http(s)://`）、`permissions`、`offline`、`extraHttpHeaders`。出现其他键会报 `env_spec_invalid`；`userAgent`、`executablePath`、`channel`、`storageState`、`proxy`、`httpCredentials` 会被明确拒绝并说明原因（内核、身份、代理由应用里的 Profile 决定）。
+必填：`version`、`name`（1–64 字）、`kernelMajor`（整数 ≥ 1）、`profiles`（Profile 名数组，不重复）。可选运行层键：`timezoneId`、`locale`、`viewport`、`colorScheme`（`light` / `dark`）、`reducedMotion`（`reduce` / `no-preference`）、`geolocation`（`latitude`、`longitude`、可选 `accuracy`）、`baseUrl`（`http(s)://`）、`permissions`、`offline`、`extraHttpHeaders`。出现其他键会报 `env_spec_invalid`；`userAgent`、`executablePath`、`channel`、`storageState`、`proxy`、`httpCredentials` 会被明确拒绝并说明原因（内核由 `kernelMajor` 决定，存储与代理由应用里的 Profile 决定）。
 
 ## workers 与 Profile
 
-每个 worker 按 `parallelIndex` 取 `profiles[parallelIndex]` 对应的 Profile，所以 `workers` 必须 ≤ `profiles` 的个数，否则报 `env_spec_invalid`（暂不排队）。Profile 必须在应用里已存在，且浏览器内核大版本与 `kernelMajor` 一致。
+每个 worker 按 `parallelIndex` 取 `profiles[parallelIndex]` 对应的 Profile，所以 `workers` 必须 ≤ `profiles` 的个数，否则报 `env_spec_invalid`（暂不排队）。Profile 必须已在应用「档案」页建好，且浏览器内核大版本与 `kernelMajor` 一致。
 
-## 持久身份的语义
+## 持久 Profile 的语义
 
-身份是应用里的 Profile，包通过 CDP 连到它的默认 context：
+Profile 是应用里持久的档案，包通过 CDP 连到它的默认 context：
 
 - `context` fixture 在同一个 worker 内共享，不会为每个测试新建或关闭；
 - `browser` fixture 不可用，使用会抛 `browser_unavailable`，请改用 `context` / `page`；
@@ -117,7 +140,7 @@ import { test, expect } from '@agilelynx/playwright';
 - 恢复：基线里的 cookie 与各站点的 localStorage。sessionStorage 与 IndexedDB 不属于基线，清空即可；
 - 只对使用 `context` / `page` 的测试生效；
 - 恢复期间会短暂出现一个临时标签页（不访问被测站点），随后关闭；
-- 基线在 worker 启动时取一次，只放内存，不写盘；
+- 基线（应用里显示为该 Profile 的「登录态」）在 worker 启动时取一次，只放内存，不写盘；
 - fallback 模式下是空操作（每个测试本来就是全新 context）；
 - 没有基线时报 `baseline_missing`，提示里带完整的保存命令。
 
@@ -145,7 +168,7 @@ import { test, expect } from '@agilelynx/playwright';
 
 在 `reporter` 里加上 `'@agilelynx/playwright/reporter'`。它会：
 
-- 测试开始时向应用登记本次运行（project、Env Spec、workers、Playwright 与包的版本）；
+- 测试开始时向应用登记本次运行，显示在「测试报告」页（project、Env Spec、workers、Playwright 与包的版本）；
 - 每个用例结束上报一条结果，批量发送；
 - 每个 project 首个用例后补报实际的内核构建号与 Chromium 版本；
 - 运行结束时补报结果汇总，最多等待 5 秒。
@@ -214,13 +237,15 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `generation_retired` | 在应用内核页升级到应用给出的构建号或更新 |
 | `ticket_file_expired` | 向管理员索取新票文件并在应用账号页导入 |
 
+提示文字里的页面对应当前应用菜单：「内核页」即「测试场景」页的「浏览器版本」标签页；「账号页」即侧栏底部的账号；新建或修改 Profile 在「档案」页。
+
 ## 开发
 
 ```sh
 npm run build        # tsc，产物在 dist/
 npm test             # 单元测试（Vitest）
 npm run test:e2e     # 集成测试（Playwright，使用假本地 API）
-npm run lint:words   # 措辞守卫（src、README.md、schema）
+npm run lint:words   # 措辞守卫（src、README.md、CHANGELOG.md、schema）与品牌名守卫（docs/、README.md）
 ```
 
 发布前 `prepack` 会自动构建。
