@@ -4,7 +4,7 @@
 
 首个版本。
 
-- `test` / `expect` 与 `@playwright/test` 的全部导出：`context` / `page` fixture 连到 Agilelynx 应用启动的 Profile（持久身份，按 `parallelIndex` 分配）。
+- `test` / `expect` 与 `@playwright/test` 的全部导出：`context` / `page` fixture 连到 Agilelynx 应用启动的 Profile（持久档案，按 `parallelIndex` 分配）。
 - Env Spec v1：JSON 文件与 `env-spec.schema.json`；`agilelynx.envSpec` 与环境变量 `AGILELYNX_ENV`。
 - 选项 `fallback`、`freshStorage`、`headless`、`trace`、`appDataDir`。
 - `freshStorage`：每个测试前恢复基线。

@@ -1,4 +1,4 @@
-![Agilelynx](https://agilelynx.dev/brand/lockup-2x.png)
+<img src="https://agilelynx.dev/brand/lockup-2x.png" alt="Agilelynx" height="48">
 
 # @agilelynx/playwright
 
@@ -189,7 +189,7 @@ npx agilelynx doctor [--env <文件>]
 
 ## fallback
 
-`fallback: 'playwright'` 时，下列情形退回 Playwright 自带 Chromium，套用 Env Spec 的运行层（`timezoneId`、`locale` 等走 Playwright 原生选项），并打印一次 `[agilelynx] 未使用 Agilelynx：版本与身份未钉住`：
+`fallback: 'playwright'` 时，下列情形退回 Playwright 自带 Chromium，套用 Env Spec 的运行层（`timezoneId`、`locale` 等走 Playwright 原生选项），并打印一次 `[agilelynx] 未使用 Agilelynx：浏览器版本与档案未钉住`：
 
 - `app_not_running`：应用没在运行或连不上；
 - `kernel_missing`：所需浏览器内核未安装；
@@ -211,9 +211,9 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `unauthorized` | 应用拒绝了本地 API 鉴权 | 应用已重启？重跑测试 |
 | `app_too_old` | 应用的本地 API `apiVersion` 低于 2 | 更新 Agilelynx 应用 |
 | `env_spec_invalid` | Env Spec 读不了或不合格；`workers` 超过 `profiles` 个数；没配置 `envSpec` 也没设 `AGILELYNX_ENV` | 检查 Env Spec 文件内容，参考 schema（出错的键会在提示里点名） |
-| `profile_not_found` | 应用里没有 Env Spec 指定名字的 Profile | 在应用里新建或修改 Profile |
-| `profile_kernel_mismatch` | Profile 的浏览器内核大版本与 `kernelMajor` 不一致 | 在应用里新建或修改 Profile |
-| `kernel_missing` | 所需浏览器内核未安装 | 在应用内核页下载浏览器内核 M`<major>` |
+| `profile_not_found` | 应用里没有 Env Spec 指定名字的 Profile | 在 Agilelynx 应用「档案」页新建或修改 Profile |
+| `profile_kernel_mismatch` | Profile 的浏览器内核大版本与 `kernelMajor` 不一致 | 在 Agilelynx 应用「档案」页新建或修改 Profile |
+| `kernel_missing` | 所需浏览器内核未安装 | 在 Agilelynx 应用「测试场景」页的「浏览器版本」标签下载浏览器内核 M`<major>` |
 | `kernel_mismatch` | 连上的浏览器内核实际大版本与 `kernelMajor` 不一致，拒绝运行 | 检查 Profile 使用的浏览器内核大版本 |
 | `profile_busy` | 该 Profile 正被手工窗口占用 | 关掉该 Profile 的手工窗口 |
 | `baseline_missing` | `freshStorage` 需要基线但 Profile 还没有 | 运行提示里给出的 `npx agilelynx baseline save --env … --profile …` |
@@ -230,14 +230,12 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 
 | `reason` | 下一步 |
 |---|---|
-| `registration_required` | 打开 Agilelynx 应用的账号页注册以继续 |
-| `unauthorized` | 打开 Agilelynx 应用的账号页重新登录 |
-| `payment_required` | 账号设备数已满：在应用账号页移除一台设备 |
+| `registration_required` | 打开 Agilelynx 应用侧栏底部的账号注册以继续 |
+| `unauthorized` | 打开 Agilelynx 应用侧栏底部的账号重新登录 |
+| `payment_required` | 账号设备数已满：在 Agilelynx 应用侧栏底部的账号里移除一台设备 |
 | `rate_limited` / `service_unavailable` | 稍后重试；应用给出等待时间时显示「N 秒后重试」 |
-| `generation_retired` | 在应用内核页升级到应用给出的构建号或更新 |
-| `ticket_file_expired` | 向管理员索取新票文件并在应用账号页导入 |
-
-提示文字里的页面对应当前应用菜单：「内核页」即「测试场景」页的「浏览器版本」标签页；「账号页」即侧栏底部的账号；新建或修改 Profile 在「档案」页。
+| `generation_retired` | 在 Agilelynx 应用「测试场景」页的「浏览器版本」标签升级到构建 `<build>` 或更新（应用未给出构建号时为「升级到最新构建」） |
+| `ticket_file_expired` | 向管理员索取新票文件并在 Agilelynx 应用侧栏底部的账号里导入 |
 
 ## 开发
 

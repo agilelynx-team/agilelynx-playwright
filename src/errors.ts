@@ -44,11 +44,11 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
       return '检查 Env Spec 文件内容，参考 schema/env-spec.schema.json';
     case 'profile_not_found':
     case 'profile_kernel_mismatch':
-      return '在应用里新建或修改 Profile';
+      return '在 Agilelynx 应用「档案」页新建或修改 Profile';
     case 'kernel_missing':
       return extra.kernelMajor === undefined
-        ? '在应用内核页下载所需的浏览器内核'
-        : `在应用内核页下载浏览器内核 M${extra.kernelMajor}`;
+        ? '在 Agilelynx 应用「测试场景」页的「浏览器版本」标签下载所需的浏览器内核'
+        : `在 Agilelynx 应用「测试场景」页的「浏览器版本」标签下载浏览器内核 M${extra.kernelMajor}`;
     case 'keychain_timeout':
       return '应用在等系统钥匙串授权：在系统授权框里点「允许」或「始终允许」';
     case 'profile_busy':
@@ -60,20 +60,20 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
     case 'ticket_unavailable':
       switch (reason) {
         case 'registration_required':
-          return '打开 Agilelynx 应用的账号页注册以继续';
+          return '打开 Agilelynx 应用侧栏底部的账号注册以继续';
         case 'unauthorized':
-          return '打开 Agilelynx 应用的账号页重新登录';
+          return '打开 Agilelynx 应用侧栏底部的账号重新登录';
         case 'payment_required':
-          return '账号设备数已满：在应用账号页移除一台设备';
+          return '账号设备数已满：在 Agilelynx 应用侧栏底部的账号里移除一台设备';
         case 'rate_limited':
         case 'service_unavailable':
           return extra.retryAfter === undefined ? '稍后重试' : `${extra.retryAfter} 秒后重试`;
         case 'generation_retired':
           return extra.minKernelBuild === undefined
-            ? '在应用内核页升级到最新构建'
-            : `在应用内核页升级到构建 ${extra.minKernelBuild} 或更新`;
+            ? '在 Agilelynx 应用「测试场景」页的「浏览器版本」标签升级到最新构建'
+            : `在 Agilelynx 应用「测试场景」页的「浏览器版本」标签升级到构建 ${extra.minKernelBuild} 或更新`;
         case 'ticket_file_expired':
-          return '向管理员索取新票文件并在应用账号页导入';
+          return '向管理员索取新票文件并在 Agilelynx 应用侧栏底部的账号里导入';
         default:
           return DEFAULT_HINT;
       }

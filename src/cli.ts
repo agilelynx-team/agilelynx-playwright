@@ -139,7 +139,7 @@ async function baselineSave(args: string[], io: CliIO): Promise<number> {
       warn: (m) => void io.stderr.write(`[agilelynx] ${m}\n`),
     });
   } catch (e) {
-    if (e instanceof AgilelynxError && e.code === 'profile_busy') e.hint = '请先关闭该身份的手工窗口';
+    if (e instanceof AgilelynxError && e.code === 'profile_busy') e.hint = '请先关闭该档案的手工窗口';
     throw e;
   }
 

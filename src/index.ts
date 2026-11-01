@@ -102,7 +102,7 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
       void use;
       throw new AgilelynxError(
         'browser_unavailable',
-        '没有 browser fixture：身份是持久 context，请用 `context` / `page`',
+        '没有 browser fixture：Profile 是持久 context，请用 `context` / `page`',
         '在测试参数里改用 context 或 page',
       );
     },

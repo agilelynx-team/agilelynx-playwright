@@ -310,7 +310,7 @@ self.addEventListener('fetch', (e) => {
     const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
     expect(await r.done).toBe(1);
     expect(r.err()).toContain('[agilelynx] profile_busy：档案已被占用');
-    expect(r.err()).toContain('请先关闭该身份的手工窗口');
+    expect(r.err()).toContain('请先关闭该档案的手工窗口');
     expect(fake.baselines.size).toBe(0);
   });
 

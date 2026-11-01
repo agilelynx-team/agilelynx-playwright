@@ -177,7 +177,7 @@ test('kernel_missing hint names the major', async () => {
   const run = await runChild('basic', writeSpec(baseSpec()), 1);
   expect(run.code).toBe(1);
   expect(run.out).toContain('所需的浏览器内核未安装');
-  expect(run.out).toContain(`在应用内核页下载浏览器内核 M${major}`);
+  expect(run.out).toContain(`在 Agilelynx 应用「测试场景」页的「浏览器版本」标签下载浏览器内核 M${major}`);
 });
 
 test('kernel major mismatch error', async () => {
@@ -242,7 +242,7 @@ test('browser fixture throws helpful error', async () => {
   expect(run.code).toBe(1);
   const r = run.results.find((x) => x.title === 'browser fixture is not available')!;
   expect(r.status).toBe('failed');
-  expect(r.errors.join('\n')).toContain('身份是持久 context，请用 `context` / `page`');
+  expect(r.errors.join('\n')).toContain('Profile 是持久 context，请用 `context` / `page`');
   expect(run.reportText).not.toContain(fake.token);
 });
 
@@ -266,7 +266,7 @@ test('failure prints show-trace path', async () => {
   expect(lost.errors.join('\n')).not.toMatch(/tracing/i);
 });
 
-const WARNING = '未使用 Agilelynx：版本与身份未钉住';
+const WARNING = '未使用 Agilelynx：浏览器版本与档案未钉住';
 const fbSpec = () => ({ ...baseSpec(), colorScheme: 'dark', timezoneId: 'Asia/Tokyo', locale: 'ja-JP' });
 
 test('no app + fallback=playwright runs with warning', async () => {
@@ -277,7 +277,7 @@ test('no app + fallback=playwright runs with warning', async () => {
     const byTitle = new Map(run.results.map((r) => [r.title, r]));
     expect(byTitle.get('fallback page gets the Env Spec run layers natively')!.status, run.out).toBe('passed');
     expect(byTitle.get('each test gets a fresh context')!.status, run.out).toBe('passed');
-    expect(byTitle.get('browser fixture still throws browser_unavailable')!.errors.join('\n')).toContain('身份是持久 context');
+    expect(byTitle.get('browser fixture still throws browser_unavailable')!.errors.join('\n')).toContain('Profile 是持久 context');
     expect(run.out.split(WARNING).length - 1).toBe(1);
     const m = meta(byTitle.get('fallback page gets the Env Spec run layers natively')!);
     expect(m).toMatchObject({ mode: 'fallback', project: 'fallback' });

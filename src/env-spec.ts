@@ -35,7 +35,7 @@ export const REJECTED: Readonly<Record<string, string>> = {
   userAgent: 'UA 由钉住的内核大版本决定',
   executablePath: '按 kernelMajor 选内核',
   channel: '按 kernelMajor 选内核',
-  storageState: '身份是 Profile；要回到干净状态请用基线与 freshStorage',
+  storageState: 'Profile 即应用里的档案；要回到干净状态请用基线与 freshStorage',
   proxy: '代理在 Profile 上设置',
   httpCredentials: '凭据不写进 Env Spec 文件',
 };

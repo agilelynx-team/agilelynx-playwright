@@ -91,5 +91,5 @@ test('baseline save --no-wait reports errors as code：message plus hint', async
   const r = await runCli(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']).done;
   expect(r.code).toBe(1);
   expect(r.err).toContain('[agilelynx] profile_busy：档案已被占用');
-  expect(r.err).toContain('请先关闭该身份的手工窗口');
+  expect(r.err).toContain('请先关闭该档案的手工窗口');
 });

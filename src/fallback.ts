@@ -29,7 +29,7 @@ export async function openFallbackSession(
 ): Promise<WorkerSession> {
   if (!warned) {
     warned = true;
-    console.warn('[agilelynx] 未使用 Agilelynx：版本与身份未钉住');
+    console.warn('[agilelynx] 未使用 Agilelynx：浏览器版本与档案未钉住');
   }
   const browser = await chromium.launch({ headless });
   try {
