@@ -70,8 +70,8 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
           return extra.retryAfter === undefined ? '稍后重试' : `${extra.retryAfter} 秒后重试`;
         case 'generation_retired':
           return extra.minKernelBuild === undefined
-            ? '在 Agilelynx 应用「测试场景」页的「浏览器版本」标签升级到最新构建'
-            : `在 Agilelynx 应用「测试场景」页的「浏览器版本」标签升级到构建 ${extra.minKernelBuild} 或更新`;
+            ? '请升级浏览器内核：在 Agilelynx 应用「测试场景」页的「浏览器版本」标签重新安装该大版本'
+            : `请升级浏览器内核（最低构建 ${extra.minKernelBuild}）：在 Agilelynx 应用「测试场景」页的「浏览器版本」标签重新安装该大版本`;
         case 'ticket_file_expired':
           return '向管理员索取新票文件并在 Agilelynx 应用侧栏底部的账号里导入';
         default:

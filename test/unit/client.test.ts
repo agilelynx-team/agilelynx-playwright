@@ -188,7 +188,7 @@ describe('hintFor', () => {
     expect(t('payment_required')).toBe('账号设备数已满：在 Agilelynx 应用侧栏底部的账号里移除一台设备');
     expect(t('rate_limited', { retryAfter: 5 })).toBe('5 秒后重试');
     expect(t('service_unavailable', { retryAfter: 9 })).toBe('9 秒后重试');
-    expect(t('generation_retired', { minKernelBuild: 7 })).toBe('在 Agilelynx 应用「测试场景」页的「浏览器版本」标签升级到构建 7 或更新');
+    expect(t('generation_retired', { minKernelBuild: 7 })).toBe('请升级浏览器内核（最低构建 7）：在 Agilelynx 应用「测试场景」页的「浏览器版本」标签重新安装该大版本');
     expect(t('ticket_file_expired')).toBe('向管理员索取新票文件并在 Agilelynx 应用侧栏底部的账号里导入');
     for (const r of ['device_not_found', 'network', 'other']) expect(t(r)).toBe('详情见应用日志');
   });

@@ -234,7 +234,7 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `unauthorized` | 打开 Agilelynx 应用侧栏底部的账号重新登录 |
 | `payment_required` | 账号设备数已满：在 Agilelynx 应用侧栏底部的账号里移除一台设备 |
 | `rate_limited` / `service_unavailable` | 稍后重试；应用给出等待时间时显示「N 秒后重试」 |
-| `generation_retired` | 在 Agilelynx 应用「测试场景」页的「浏览器版本」标签升级到构建 `<build>` 或更新（应用未给出构建号时为「升级到最新构建」） |
+| `generation_retired` | 请升级浏览器内核（最低构建 `<build>`）：在 Agilelynx 应用「测试场景」页的「浏览器版本」标签重新安装该大版本（重新安装即装上该大版本的最新构建；应用未给出构建号时省略括号） |
 | `ticket_file_expired` | 向管理员索取新票文件并在 Agilelynx 应用侧栏底部的账号里导入 |
 
 ## 开发
