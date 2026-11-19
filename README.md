@@ -253,6 +253,8 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 
 ## 开发
 
+仓库维护从 [AGENTS.md](AGENTS.md) 开始；设计、契约来源与发布边界均由该入口指向本仓文档。
+
 ```sh
 npm run build        # tsc，产物在 dist/
 npm test             # 单元测试（Vitest）

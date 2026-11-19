@@ -1,6 +1,6 @@
 # 2026-11-19 · 定价 B 包消费执行计划
 
-状态：P1/P2 本地实现已交，当前按 owner 新授权做最终业务验证、review、提交及普通 push；生产方联合与真实验收未完成。责任仓 `agilelynx-playwright`，实现基线 `feat/m2-package` / `55cfed992e79330a72ac20d9f725a4dfe889a18e`。提交/push 收尾授权替代此前禁止提交/push；仍不授权合 main、部署、真实收款/平台、远端迁移、tag、npm 发布、转公开或解除 noindex。
+状态：P1/P2 本地实现、最终本地/mock 验证、review、提交及普通 push 已完成（`f02109b`），真实包消费验收未完成。责任仓 `agilelynx-playwright`，实现基线 `feat/m2-package` / `55cfed992e79330a72ac20d9f725a4dfe889a18e`。提交/push 收尾授权替代此前禁止提交/push；仍不授权合 main、部署、真实收款/平台、远端迁移、tag、npm 发布、转公开或解除 noindex。
 
 ## 依据与实现边界
 
@@ -65,7 +65,7 @@
 - [x] 按已交候选先写失败回归，再修改 `client.ts` / `errors.ts` / `cli.ts` 并增加快照类型/校验模块；不改 `session.ts` 的启动流程或 fallback 白名单。
 - [x] 以 mock 验证 start 与 baseline 的四个拒绝、同模式已有端点消费、只读诊断、401 分离及未知版本/状态/限额；README 与原候选记录已更新。未覆盖的生产方生命周期场景见下表。
 - [x] build、完整单元、集成、措辞、链接及类型/ESM 导出检查通过。
-- [ ] 核真正启动中 409 交错、O16 严格 v2 交付后的联合与真实 app 结果；企业首次发布规则及生产离线策略待生产方收口，真 app 窗口另由 app 安排。
+- [ ] 核真正启动中 409 交错、完整身份/购买/权益/启动业务联合与真实 app 结果；O16 已接受技术范围不重开，企业首次发布规则及生产离线策略待生产方收口，真 app 窗口另由 app 安排。
 
 ## 生产方输入：已接收与未验
 
@@ -77,7 +77,7 @@
 | 权益时效 | 在线/离线有效与截止、未知或旧缓存响应、切账号/设备变化、企业兼容；不把票 TTL 当权益期，不从缺字段推导不限 |
 | 消费验收输入 | 同一 app 构建的允许/锁定/未知/过期及 401 样例；本地 mock 与实际实现证据、示例矩阵如何准备合法档案；真实窗口须另行确认 |
 
-未决门禁由生产方收口：企业文件票目前在 app 候选中进入 `policy_pending`，企业首次发布的启动/新增规则仍由 app/server 确定，包不设置祖父规则或自行授权。server O16 已报告本地严格 v2 修复，联合验收前仍为发布阻塞，包不实现或宣布关闭，app 本地代次不能替代服务端吊销。权益签名与普通缓存方向、生产离线期限/撤销仍待 owner 选择，候选缓存不等于生产离线批准。
+未决门禁由生产方收口：企业文件票目前在 app 候选中进入 `policy_pending`，企业首次发布的启动/新增规则仍由 app/server 确定，包不设置祖父规则或自行授权。2026-11-19 已核 app/server 原交付入口：O16 绑定代次 ABA / J1–J3 合成技术联合及 app `463449a` 的 tickets 精确独立补证均已互核接受，不再列作缺失或要求重跑；具体范围由两仓 `docs/cross-repo/2026-11-19-pricing-b-implementation.md` 的 O16 专项 / R4 维护，本包未代跑。O16 总项、完整业务与真实现场仍开放，未覆盖同 fixture 的真实会话轮换；app 本地代次不能替代服务端吊销。权益签名与普通缓存方向、生产离线期限/撤销仍待 owner 选择，候选缓存不等于生产离线批准。
 
 ## 验收矩阵
 
@@ -107,8 +107,8 @@
 | 定向 TDD 回归 | 实现阶段两状态/设备错误增量先失败后通过；最终完整套件包含拒绝 19、快照 25、导出 2 项，普通状态及未知枚举保护通过 |
 | `npm run build` | PASS，退出 0 |
 | p2.1 向量定向回归 | 1 文件 / 18 项 PASS；消费生产方完整样例，现有运行时代码直接通过，无需制造实现变更 |
-| `npm test` | 最终暂存候选：14 文件 / 230 项 PASS，0 skipped；2.53 秒，含五 state、四权益拒绝、401/票409、只读 doctor、重连及初始 kernel_timeout/kernel_crashed 不盲停回归；部分用例启动测试 Chromium |
-| `npm run test:e2e` | 最终暂存候选：48/48 PASS（26.3 秒），完整假 HTTP/CDP 集成；非真 app 验收 |
+| `npm test` | `f02109b` 实现候选：14 文件 / 230 项 PASS，0 skipped；2.53 秒，含五 state、四权益拒绝、401/票409、只读 doctor、重连及初始 kernel_timeout/kernel_crashed 不盲停回归；部分用例启动测试 Chromium |
+| `npm run test:e2e` | `f02109b` 实现候选：48/48 PASS（26.3 秒），完整假 HTTP/CDP 集成；非真 app 验收 |
 | 类型 / 构建导出 | 完整单测包含公开类型检查；构建后 ESM 主入口/reporter、`profileAccess()` 及错误提示检查 PASS |
 | 重连清理注释核对 | `session.ts` 去注释转译前后 SHA-256 同为 `fad9a6823c432b78f60d87edf45e866bb3b0a55d554b97cd367af915ed1da531`；运行逻辑未改，最终套件已重新验证 |
 | `npm run lint:words`、文档链接/锚点、`git diff --check` | 精确暂存快照 PASS；措辞 16 files / 1 条既有豁免、品牌 5 files；提交文档无未暂存文件链接依赖 |
@@ -120,8 +120,8 @@
 
 提交范围：P1/P2 的 `src/{client,cli,errors,index,session,profile-access}.ts`、相关单元/HTTP/CDP/类型回归、测试假 API、生产方向量及 SOURCE、README 的 P2 用法/错误说明、本交付记录。`session.ts` 为注释澄清，无启动逻辑改动。补充 `kernel_timeout/kernel_crashed` 初始拒绝的 worker/基线回归，明确只发一次 start、不盲目 stop 或 fallback。
 
-保留不提交：继承的 AGENTS/迁移文档、旧 Task 10 计划/设计/readiness、README 的迁移入口增补；本交付已自含 Task 10 门禁，不因链接依赖夹带旧修改。忽略目录、dist、日志和 tarball 不入提交。README 仅暂存 P2 差异，继承入口文字保留原位。
+`f02109b` 未纳入的继承 AGENTS/迁移文档、旧 Task 10 计划/设计/readiness 和 README 入口增补，现按 owner 后继同步授权独立审查入库，结果见[迁移结果](codex-migration-result.md#本地变更同步2026-11-19)。忽略目录、dist、日志和 tarball 不入提交；新文档提交不改变旧产物身份。
 
 最终 build、完整单元、完整 `test:e2e`、措辞、类型/导出及业务矩阵已在从暂存区导出的精确候选通过，结果见上表；复用锁定版本的本地依赖，未创建业务分支或真实应用进程。结果落文后仅再核文档，所有运行时/测试输入摘要保持与已测快照一致。未收到本轮可用真 app 消费窗口，不操作真实档案或钥匙串。
 
-已核远端：私有 `agilelynx-team/agilelynx-playwright` 的 `origin`，目标 `refs/heads/feat/m2-package`；不合 main、不强推。push 触发 `CI` 的 Ubuntu/macOS/Windows 测试矩阵，无部署/发布步骤；本地无额外 Git hooks。提交、远端 SHA 及 CI 状态以 Git 和该分支的 [Actions 记录](https://github.com/agilelynx-team/agilelynx-playwright/actions?query=branch%3Afeat%2Fm2-package)为准；推后核对，不以提交/push 宣称发布或现场验收通过。
+已完成 `f02109bd5907d6f70f2288366e3e37882a11027e` → 私有 `agilelynx-team/agilelynx-playwright` 的 `origin` / `refs/heads/feat/m2-package`，推后远端 SHA 一致；[该提交 CI](https://github.com/agilelynx-team/agilelynx-playwright/actions/runs/44481567747) Ubuntu/macOS/Windows 全绿，无部署/发布步骤。本地无额外 Git hooks，未合 main 或强推；后继文档同步必须单独核对自己的 CI，不以本次提交/push 宣称发布或现场验收通过。

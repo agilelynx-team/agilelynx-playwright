@@ -1,21 +1,21 @@
 > 本仓为准；来源：agilelynx-app 同名文件（03b69ea）。
 # `@agilelynx/playwright` M2 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **阅读范围：** 当前工作为 [Task 10](#task-10-文档消费者示例对真应用验收与发布准备)，检查结果与缺口见[候选证据](../cross-repo/2026-11-17-m2-readiness.md)。Task 1–9 主要实现已在，原步骤按需追溯，旧未勾选框不授权重做；稳定规则见 [AGENTS.md](../../AGENTS.md)。
 
-**Goal:** 在 `agilelynx-playwright` 仓建开源包 `@agilelynx/playwright`：fixtures、reporter、`agilelynx` CLI、Env Spec 校验，接 Agilelynx 应用本地 REST v1（`apiVersion` 2），发 npm `0.x`。
+**Goal:** 在 `agilelynx-playwright` 仓交付 `@agilelynx/playwright`：fixtures、reporter、`agilelynx` CLI、Env Spec 校验，接 Agilelynx 应用本地 REST v1（`apiVersion` 2）。M2 只做到“随时可发”；上 npm 与转公开归 0.1.0 联合发布日。
 
 **Architecture:** 纯 TypeScript、ESM。分四层：`env-spec`（读 / 校验，向量与应用共用）→ `client`（发现、握手、REST、错误）→ `session`（每 worker：start → connectOverCDP → 运行层 → 基线恢复 → 收尾）→ 入口（`fixtures`、`reporter`、`cli`）。测试用假本地 API（Node HTTP）+ Playwright 自带 Chromium 开 `--remote-debugging-port` 充当应用交出的 CDP 端点，不依赖应用与真内核。
 
-**Tech Stack:** Node ≥ 20、TypeScript 5（`module: nodenext`）、`@playwright/test` peer `>=1.64.0 <2`（1.64 为 demo 实测版本）、Vitest（单元）、`@playwright/test`（集成）、`tsup` 或 `tsc` 产物（[builder]，二选一后写进 README 的开发节）。运行时依赖为零。
+**Tech Stack:** 当前已采用 Node `>=20.19`、TypeScript 5（`module: nodenext`）、`@playwright/test` peer `>=1.64.0 <2`、Vitest（单元）、Playwright（集成）、`tsc` 构建；运行时依赖为零。精确声明见 [package.json](../../package.json)。
 
-**Spec:** 应用仓 `docs/superpowers/specs/2026-10-30-m2-playwright-package-design.md`（owner 2026-10-30 认可）；接口来源 = 应用仓 `docs/cross-repo/local-api-shape.md` v1 与 `docs/cross-repo/env-spec.schema.json`；Env Spec 语义 = 应用 spec `2026-10-30-m2-app-design.md` §3.1。Task 1 把 spec 与本 plan 迁进本仓 `docs/` 并以本仓为准。
+**Spec:** 本仓 [M2 包设计](../specs/2026-10-30-m2-playwright-package-design.md)（最初由 owner 2026-10-30 认可）；接口来源 = `agilelynx-app` 的 `docs/cross-repo/local-api-shape.md` v1 与 `docs/cross-repo/env-spec.schema.json`；Env Spec 语义和定义权条件 = app `docs/superpowers/specs/2026-10-30-m2-app-design.md` §3.1。包仓转公开后才迁定义权；当前分发副本不代表条件已满足。
 
-**执行地点：** `agilelynx-playwright` 仓（当前空仓、私有）。依赖应用 plan（`2026-10-30-m2-app.md`）的 Task 6–10 合入后，集成验收（Task 10）才能对真应用跑；Task 1–9 只依赖假 API，可与应用 plan 并行。
+**验证边界：** Task 1–9 使用假 API；Task 10 另需真应用与内核证据，单测、版本元数据或历史摘要不能替代。发布状态见候选证据。
 
 ## Global Constraints
 
-- 包名 `@agilelynx/playwright`，MIT，仓 `agilelynx-playwright`（M2 发布时转公开）；产品名写 `Agilelynx`。
+- 包名 `@agilelynx/playwright`，MIT，仓 `agilelynx-playwright`；M2 只到“随时可发”，上 npm 与仓转公开归 0.1.0 联合发布日；产品名写 `Agilelynx`。
 - ⛔ 处理信封、票、`os_crypt_key`、代理凭据、会话令牌；本地 API 令牌只在内存，⛔ 打印、写文件、进 trace / 附件 / 错误信息。
 - ⛔ 访问 `127.0.0.1` 本地 API 与被测站点以外的网络；⛔ 遥测。
 - 文案、README、错误信息不出现禁用措辞（与应用仓 `tests/fixtures/banned-words.txt` 同表，Task 1 复制并加守卫）；⛔ 出现指纹类键名的解释性文案。
@@ -76,7 +76,7 @@ scripts/check-banned-words.mjs
 **Interfaces:**
 - Produces: `package.json`：`"type": "module"`、`exports`：`"."` → `dist/index.js`（+ types）、`"./reporter"` → `dist/reporter.js`、`"./env-spec.schema.json"` → `schema/env-spec.schema.json`；`"bin": { "agilelynx": "dist/cli.js" }`；`peerDependencies: { "@playwright/test": ">=1.64.0 <2" }`；`engines.node: ">=20"`；scripts：`build`、`test`（vitest）、`test:e2e`（playwright test）、`lint:words`（`node scripts/check-banned-words.mjs`）。
 - CI：ubuntu + macos + windows；`npm ci`、`build`、`test`、`test:e2e`（装 Chromium）、`lint:words`。
-- 迁入：应用仓的 spec 与本 plan 复制到 `docs/`，文首加「本仓为准；来源：agilelynx-app 同名文件」；应用仓侧原文件改为一行指针（在应用仓单独提交，Task 10 一并做）。
+- 迁入（历史步骤）：包 spec 与本 plan 已在本仓 `docs/`，以本仓为维护来源；2026-11-10 已将 app 副本中的有效后继决定并入，见[接收表](../cross-repo/codex-migration-result.md#app-全文副本接收表)。app 仅在取得接收回执后将原全文改为来源指针，由 app 会话执行。
 
 - [ ] **Step 1: 写失败测试** `scripts/check-banned-words.mjs` 自测：对植入 `stealth mode` 的临时字符串返回命中；扫描 `src/`、`README.md`、`schema/`。
 - [ ] **Step 2: 运行** `npm run lint:words` → 有输出且退出 0（无命中）；植入测试 → 退出 1。
@@ -160,9 +160,9 @@ scripts/check-banned-words.mjs
   - `export interface AgilelynxOptions { agilelynx: { envSpec: string; fallback?: 'error'|'playwright'; freshStorage?: boolean; headless?: boolean; trace?: 'retain-on-failure'|'on'|'off'; appDataDir?: string } }`。`AGILELYNX_ENV` 覆盖 `envSpec`。
   - `export async function openWorkerSession(opts, parallelIndex: number, configDir: string): Promise<WorkerSession>`：按包 spec §3.1–§3.2 顺序：connect → loadEnvSpec → `profiles()` 校验（`profiles[parallelIndex]` 不存在 → `env_spec_invalid`「workers 数超过 Env Spec 的 profiles 数（需要至少 {parallelIndex+1} 个）」；名字不存在 → `profile_not_found`；`kernelMajor` 不符 → `profile_kernel_mismatch`）→ `start`（`headless`、`runtime` = `{timezoneId, locale}` 中有值的键）→ `cdpReady === false` 时 `stop` 再 `start` 一次 → `connectOverCDP` → 默认 context 恰一个（否则断开并抛 `internal`「CDP 默认上下文数为 {n}」）→ UA 含 `Chrome/{kernelMajor}.`（否则断开并抛 `kernel_mismatch`）→ `applyContextLayer` → `installPageReplay`。
   - `WorkerSession { mode: 'agilelynx'|'fallback'; spec: EnvSpec; specPath: string; profileName?: string; profileId?: string; context: BrowserContext; browser: Browser; kernelBuild?: number; chromiumVersion?: string; replay(page): Promise<void>; close(): Promise<void> }`；`close` = `browser.close()`（只断开）→ `stop`，两步都吞错误并 `console.warn`。
-  - fixtures（`src/index.ts`，`test = base.extend<{}, {agilelynx…}>`）：worker 级 `agilelynxSession`；测试级 `context`（返回会话 context，不新建不关闭；tracing 按 `trace` 选项，失败打印 `npx playwright show-trace <path>`）；`page`（新开页 → `await replay(page)` → `wrapGotoWithBaseUrl` → 交出；失败时截图附件；结束关闭）；`browser` fixture 抛错「身份是持久 context，请用 `context` / `page`」；每个测试 `testInfo.attach('agilelynx-meta', { body: JSON.stringify({ project, profileName, kernelBuild, chromiumVersion, mode, consoleErrors, failedRequests }), contentType: 'application/json' })`。
+  - fixtures（`src/index.ts`，`test = base.extend<{}, {agilelynx…}>`）：worker 级 `agilelynxSession`；测试级 `context`（返回会话 context，不新建不关闭；原生 `use.trace` 非 `'off'` 时优先，否则 tracing 按 `agilelynx.trace`，失败打印 `npx playwright show-trace <path>`）；`page`（新开页 → `await replay(page)` → `wrapGotoWithBaseUrl` → 交出；失败时截图附件；结束关闭）；`browser` fixture 抛错「身份是持久 context，请用 `context` / `page`」；每个测试 `testInfo.attach('agilelynx-meta', { body: JSON.stringify({ project, profileName, kernelBuild, chromiumVersion, mode, consoleErrors, failedRequests }), contentType: 'application/json' })`。
   - `meta.ts`：`trackPage(page): Counters`（`console` type `error` 计数、`requestfailed` 计数），由 `context.on('page')` 对所有页挂上，按测试清零。
-  - 用户的 `use.trace` 被设置时 `console.warn` 一次「已由 agilelynx.trace 接管 tracing」。
+  - 用户设置原生 `use.trace` 且其 mode 非 `'off'` 时，原生 tracing 优先，`agilelynx.trace` 让位并警告一次「检测到 use.trace：由 Playwright 原生 tracing 记录，agilelynx.trace 不生效」。原生未设置或为 `'off'` 时仍由包的 trace 选项控制（owner 2026-11-10，D4；仅修正文档，对齐既有 README / 实现）。
 
 - [ ] **Step 1: 写失败测试**（`fixtures.config.ts` 用假 API + 自带 Chromium CDP，`workers: 2`）：`two workers use two profiles by parallelIndex`（假 API 收到两个不同 id 的 `start`）；`worker restart after crash reuses same profile`（一个测试 `process.exit` 模拟 worker 崩溃，Review Focus 2：重启后的 `start` id 与原来相同、无越界错误）；`more workers than profiles fails with needed count`；`kernel major mismatch error`；`cdpReady false triggers stop+start once`；`stop called on worker teardown`；`meta attachment present and has no token`；`browser fixture throws helpful error`；`failure prints show-trace path`。
 - [ ] **Step 2: 运行** `npx playwright test -c test/e2e/fixtures.config.ts` → FAIL。
@@ -251,17 +251,18 @@ scripts/check-banned-words.mjs
 
 ---
 
-### Task 10: 文档、示例仓、对真应用验收、发布
+### Task 10: 文档、消费者示例、对真应用验收与发布准备
+
+**状态（2026-11-17）：未完成。** 当前候选身份、授权、最终检查和验收缺口统一见[候选证据](../cross-repo/2026-11-17-m2-readiness.md)。M2 与联合发布边界见 [AGENTS.md](../../AGENTS.md#发布边界)；示例落点决定见[设计 Q-F](../specs/2026-10-30-m2-playwright-package-design.md#10-owner-决定)（owner 2026-11-01 生效）。
 
 **Files:**
 - Modify: `README.md`（安装、配置、Env Spec、`freshStorage`、reporter、CLI、fallback、错误表、要求的应用版本 `apiVersion ≥ 2`）、`CHANGELOG.md`（`0.1.0`）、`package.json`（`version: 0.1.0`、`publishConfig.provenance: true`、`files`）
-- 应用仓（单独提交）：spec 与本 plan 原文件改为一行指针。
-- 新仓 `agilelynx-playwright-example`（Q-F）：由应用仓 `demo/tests/` 与两份 Env Spec（`m<N>-qa.env.json`、`m<N-1>-qa.env.json`）组成，依赖 `@agilelynx/playwright`；README 说明「切换版本 / 身份只改 `playwright.config.ts` 的 `agilelynx.envSpec`」。
+- app 的 `examples/playwright-basic/`：独立消费者项目，不进 app 根构建/测试，CI 不跑真应用示例；规则归 app `examples/README.md`，示例及原验收表由 app 维护。
 
-- [ ] **Step 1: 真应用验收**（mac，应用 plan Task 6–10 已合入，Agilelynx edition 内核 K1；若只有一个大版本，N-1 用同 edition dev 构建并在记录里注明）：示例仓 ① 两个 Env Spec 各跑一次，`workers=2`，全绿；② 应用「运行」页出现两次运行、身份与构建号正确；③ `baseline save` + `freshStorage` 判据通过；④ 断网（票在 TTL 内）跑一次全绿。结果写进示例仓 README 的「验收记录」表（日期、内核构建号、结果；⛔ 本机路径）。
-- [ ] **Step 2: 运行** `npm run lint:words`、`npm test`、`npm run test:e2e` → 全绿。
-- [ ] **Step 3: 发布**：owner 确认后仓转公开、`npm publish --access public`（首次发布与转公开属对外不可逆动作，执行前向 owner 确认）。
-- [ ] **Step 4: Commit** `docs: README and 0.1.0`；示例仓 `chore: initial example`。
+- [ ] **Step 1: 真应用验收**（mac，应用 plan Task 6–10 已合入，Agilelynx edition 内核 K1；若只有一个大版本，N-1 用同 edition dev 构建并在记录里注明）：消费者示例 ① 两个 Env Spec 各跑一次，`workers=2`，全绿；② 应用「测试报告」页出现两次运行、档案与构建号正确；③ `baseline save` + `freshStorage` 判据通过；④ 断网（票在 TTL 内）跑一次全绿。结果写进 app `examples/playwright-basic/README.md` 的「验收记录」表（日期、环境、内核构建号、结果；⛔ 本机路径）。app `demo/README.md` 保留原历史记录。
+- [x] **Step 2: 本地检查**：2026-11-17 通过，命令、计数与环境见候选证据；不代替 Step 1。
+- [ ] **Step 3: 发布准备**：2026-11-17 的 `55cfed9` 候选 pack 已验；后继 P1/P2 源码未重新 pack，新候选打包及 tag 证据仍待另行收尾授权；版本元数据不代表“随时可发”。
+- [ ] **Step 4: 0.1.0 联合发布**：满足入口所列联合条件并获 owner 发布授权后，才执行 npm 发布、仓转公开与示例公开等动作。
 
 ---
 
