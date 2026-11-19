@@ -120,6 +120,19 @@ afterEach(async () => {
 const calls = () => fake.requests.filter((r) => r.path !== '/status').map((r) => `${r.method} ${r.path}`);
 
 describe('agilelynx baseline save', () => {
+  it('reuses a live endpoint even when the diagnostic snapshot rejects new starts', async () => {
+    fake.respond('GET', '/profile-access', 200, {
+      schemaVersion: 1, scope: 'device_local_library', generation: 1, selectionRevision: 1,
+      state: 'authorized', limit: { kind: 'limited', value: 1 }, used: 2, reserved: 0,
+      canCreate: false, selectedProfileIds: ['p-b'],
+      profiles: [{ id: 'p-a', selected: false, canStart: false, reason: 'profile_locked', occupied: true }],
+    });
+    const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
+    expect(await r.done).toBe(0);
+    expect(fake.baselines.has('p-a')).toBe(true);
+    expect(fake.requests.filter((q) => q.method === 'POST' && q.path.endsWith('/start'))).toHaveLength(1);
+  });
+
   it('save --no-wait puts storageState and stops', async () => {
     const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
     expect(await r.done).toBe(0);

@@ -167,10 +167,13 @@ function kernelHint(e: unknown, spec: EnvSpec): void {
  * Start a Profile until its CDP endpoint is ready (package spec §3.2 step 2). Only the first
  * `start` may be retried, and only once, on `keychain_timeout` (the app waited over 60 s for a
  * keychain authorization), with a warning; a second one is thrown. On `cdpReady:false` stop it and
- * start once more with a single plain start (no keychain retry). When the first `start` fails
- * nothing is running (after `keychain_timeout` a best-effort `stop` is still sent, since the app
- * may be waiting); once it has succeeded, any later failure calls `stop` (which must not throw)
- * before rethrowing, so the caller only owns cleanup after this returns. No retry or extra start
+ * start once more with a single plain start (no keychain retry). An initial error does not prove
+ * there is no instance: kernel_timeout can mean the app kept a live process and claim after an
+ * existing endpoint failed its readiness recheck; transport failure is also not proof of cleanup.
+ * The app owns new-spawn versus existing-instance cleanup. Only keychain_timeout gets the existing
+ * best-effort stop here, since the app may still be waiting. Once start has succeeded, any later
+ * failure calls stop (which must not throw) before rethrowing; the caller owns cleanup only after
+ * this returns. No retry or extra start
  * begins unless it can end before `deadline`. Used by worker sessions and by `agilelynx baseline save`.
  */
 export async function startProfileReady(

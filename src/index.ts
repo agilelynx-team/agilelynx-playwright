@@ -12,7 +12,7 @@ export * from '@playwright/test';
 export { AgilelynxError, hintFor } from './errors.js';
 export type { EnvSpec } from './env-spec.js';
 export { AppClient } from './client.js';
-export type { ProfileItem, StartResult, StorageState, LicenseStatus, Signal } from './client.js';
+export type { ProfileItem, StartResult, StorageState, LicenseStatus, Signal, ProfileAccessStatus, ProfileAccessItem, ProfileAccessLimit } from './client.js';
 export type { AgilelynxOptions, AgilelynxConfig, WorkerSession } from './session.js';
 export type { Counters, MetaBody } from './meta.js';
 export { expect };

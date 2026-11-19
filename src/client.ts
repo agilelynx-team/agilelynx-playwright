@@ -1,5 +1,7 @@
 import { readDiscovery } from './discovery.js';
 import { AgilelynxError, errorFromBody, hintFor } from './errors.js';
+import { parseProfileAccess, type ProfileAccessStatus } from './profile-access.js';
+export type { ProfileAccessStatus, ProfileAccessItem, ProfileAccessLimit } from './profile-access.js';
 
 export interface ProfileItem {
   id: string;
@@ -179,6 +181,9 @@ export class AppClient {
   }
   profiles(): Promise<ProfileItem[]> {
     return this.#request('GET', '/profiles');
+  }
+  async profileAccess(): Promise<ProfileAccessStatus> {
+    return parseProfileAccess(await this.#request('GET', '/profile-access'));
   }
   kernels(): Promise<KernelItem[]> {
     return this.#request('GET', '/kernels');

@@ -53,6 +53,14 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
       return '应用在等系统钥匙串授权：在系统授权框里点「允许」或「始终允许」';
     case 'profile_busy':
       return '关掉该 Profile 的手工窗口';
+    case 'profile_locked':
+      return '此档案暂不可新启动：在 Agilelynx 应用中检查可用档案与订阅状态';
+    case 'device_ineligible':
+      return '当前设备不具备档案启动资格：在 Agilelynx 应用中检查设备与订阅状态';
+    case 'entitlement_unavailable':
+      return '无法确认档案权益：在 Agilelynx 应用中检查并刷新账号状态后重试';
+    case 'entitlement_changed':
+      return '档案权益已变化：刷新应用中的档案启动资格后重新运行';
     case 'baseline_missing':
       return '运行 npx agilelynx baseline save --env … --profile …';
     case 'unsupported_platform':

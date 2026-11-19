@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { AppClient, type StorageState } from './client.js';
+import { AppClient, type ProfileItem, type StorageState } from './client.js';
 import { readDiscovery, resolveAppDataDir } from './discovery.js';
 import { loadEnvSpec, type EnvSpec } from './env-spec.js';
 import { AgilelynxError, hintFor } from './errors.js';
@@ -234,15 +234,16 @@ async function doctor(args: string[], io: CliIO): Promise<number> {
   }
 
   // 4: Profiles exist with matching kernel major
+  let profiles: ProfileItem[] | undefined;
   if (values.env) {
     if (!client) skip('Profile', '应用不可用');
     else if (!spec) skip('Profile', 'Env Spec 检查未通过');
     else {
       try {
-        const have = await client.profiles();
+        profiles = await client.profiles();
         const problems: string[] = [];
         for (const name of spec.profiles) {
-          const p = have.find((x) => x.name === name);
+          const p = profiles.find((x) => x.name === name);
           if (!p) problems.push(`没有名为「${name}」的 Profile`);
           else if (p.kernelMajor !== spec.kernelMajor) {
             problems.push(`Profile「${name}」是 M${p.kernelMajor}，需要 M${spec.kernelMajor}`);
@@ -253,6 +254,39 @@ async function doctor(args: string[], io: CliIO): Promise<number> {
       } catch (e) {
         fail('Profile', e);
       }
+    }
+  }
+
+  // Diagnostic only: the app decides a new start versus an existing-instance reconnect.
+  if (!client) skip('档案启动资格', '应用不可用');
+  else {
+    try {
+      const access = await client.profileAccess();
+      const available = (access.state === 'anonymous' || access.state === 'authorized') && access.limit.kind !== 'unknown';
+      const deviceZero = access.state === 'device_ineligible' && access.limit.kind === 'limited' && access.limit.value === 0;
+      const limit = !available && !deviceZero ? '未知' : access.limit.kind === 'limited' ? String(access.limit.value)
+        : access.limit.kind === 'unlimited' ? '不限' : '未知';
+      const hint = access.state === 'device_ineligible' ? hintFor('device_ineligible')
+        : access.state === 'policy_pending' ? '企业档案策略待确定：请等待应用策略更新，不将未知视为不限'
+        : hintFor('entitlement_unavailable');
+      line(available, `档案启动资格：${access.state}，已用 ${access.used}，预留 ${access.reserved}，上限 ${limit}，可创建 ${available ? (access.canCreate ? '是' : '否') : deviceZero ? '否' : '未知'}`,
+        available ? undefined : hint);
+      if (available && spec && profiles) {
+        for (const name of spec.profiles) {
+          const profile = profiles.find((p) => p.name === name);
+          if (!profile) continue; // Already reported by the Profile check.
+          const item = access.profiles.find((p) => p.id === profile.id);
+          if (!item) {
+            line(false, `新启动资格：${name} 缺少档案资格`, hintFor('entitlement_unavailable'));
+            continue;
+          }
+          const ok = item.canStart && item.reason === null;
+          line(ok, `新启动资格：${name} ${ok ? '可新启动' : (item.reason ?? '不可新启动')}${item.occupied ? '（已有占位，重连由应用判断）' : ''}`,
+            ok ? undefined : hintFor(item.reason ?? 'entitlement_unavailable'));
+        }
+      }
+    } catch (e) {
+      fail('档案启动资格', e);
     }
   }
 

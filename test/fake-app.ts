@@ -130,6 +130,13 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
       ...p,
       hasBaseline: baselines.has(p.id),
     })));
+    // Policy-specific tests override this route; the default fake allows its fixture profiles.
+    if (method === 'GET' && path === '/profile-access') return send(res, 200, {
+      schemaVersion: 1, scope: 'device_local_library', generation: 0, selectionRevision: 0,
+      state: 'authorized', limit: { kind: 'unlimited' }, used: profiles.length, reserved: 0,
+      canCreate: true, selectedProfileIds: profiles.map((p) => p.id),
+      profiles: profiles.map((p) => ({ id: p.id, selected: true, canStart: true, reason: null, occupied: false })),
+    });
     if (method === 'GET' && path === '/kernels') {
       return send(res, 200, opts.kernels ?? [{ major: 152, build: 5, chromiumVersion: '152.0.7977.140', supportEnds: null, source: 'manifest' }]);
     }
