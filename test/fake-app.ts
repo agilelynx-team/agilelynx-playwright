@@ -28,12 +28,16 @@ export interface FakeAppOptions {
   noDiscovery?: boolean;
 }
 
-export interface Override {
+interface Override {
   method: string;
   pathPattern: string | RegExp;
-  status: number;
-  body: unknown;
   times: number;
+  handle(req: Req, res: ServerResponse): void;
+}
+
+interface HeldResponse {
+  request: Req;
+  reply(status: number, body?: unknown): void;
 }
 
 export interface FakeRun {
@@ -59,6 +63,8 @@ export interface FakeApp {
     body?: unknown,
     opts?: { times?: number },
   ): void;
+  /** Intercept one authenticated request (or the public status handshake) and let the test reply. */
+  holdResponse(method: string, pathPattern: string | RegExp): Promise<HeldResponse>;
   clearOverrides(): void;
   clearRequests(): void;
   /** Close, listen on a new port with a new token, rewrite discovery files. */
@@ -218,7 +224,7 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
       const ov = overrides.find((o) => o.times > 0 && o.method === req.method && matchPath(o.pathPattern, path));
       if (ov) {
         if (ov.times !== Infinity) ov.times -= 1;
-        return send(res, ov.status, ov.body);
+        return ov.handle(req, res);
       }
       route(req, res);
     });
@@ -248,7 +254,20 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
     get token() { return token; },
     requests, baselines, runs,
     respond(method, pathPattern, status, body, o) {
-      overrides.unshift({ method: method.toUpperCase(), pathPattern, status, body, times: o?.times ?? Infinity });
+      overrides.unshift({
+        method: method.toUpperCase(), pathPattern, times: o?.times ?? Infinity,
+        handle: (_req, res) => send(res, status, body),
+      });
+    },
+    holdResponse(method, pathPattern) {
+      return new Promise((resolve) => {
+        overrides.unshift({
+          method: method.toUpperCase(), pathPattern, times: 1,
+          handle(request, res) {
+            resolve({ request, reply: (status, body) => send(res, status, body) });
+          },
+        });
+      });
     },
     clearOverrides() { overrides.length = 0; },
     clearRequests() { requests.length = 0; },

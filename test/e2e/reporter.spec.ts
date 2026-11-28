@@ -198,3 +198,28 @@ test('app answering errors mid-run: exit code unchanged', async () => {
   const withReporter = await runChild(FIXTURES, 'failing', spec, 1, REPORT);
   expect(withReporter.code).toBe(plain.code);
 });
+
+test('API2 reporter preserves a passed run when the app denies an in-flight signal after token rotation', async () => {
+  const signals = fake.holdResponse('POST', '/runs/:id/signals');
+  const child = runChild(FIXTURES, 'basic', writeSpec(baseSpec()), 1, REPORT);
+  const held = await Promise.race([
+    signals,
+    child.then((run) => { throw new Error(`Child exited before reporting signals: ${run.out}`); }),
+  ]);
+
+  // A synthetic business denial tests the old transport without prescribing a new app error code.
+  const denied = { error: { code: 'fixture_only_scope_denied', message: '当前主体不允许该请求' } };
+  fake.rotateToken();
+  fake.respond('POST', '/runs/:id/signals', 403, denied);
+  fake.respond('PATCH', '/runs/:id', 403, denied);
+  held.reply(403, denied);
+
+  const run = await child;
+  expect(run.code, run.out).toBe(0);
+  expect(run.out).toContain('上报用例信号失败');
+  expect(run.results.map((result) => result.status)).toEqual(['passed', 'passed', 'passed', 'passed']);
+  const sent = fake.requests.filter((r) => r.path === held.request.path);
+  const firstSignal = sent.filter(({ body }) => (body as { signals: Signal[] }).signals.some(({ seq }) => seq === 0));
+  expect(firstSignal).toHaveLength(1);
+  expect(theRun().signals.size).toBe(0);
+});

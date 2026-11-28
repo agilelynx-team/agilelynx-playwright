@@ -14,6 +14,7 @@
 - [README](README.md)：当前用法、术语、选项、错误和开发命令。
 - Task 10 当前步骤见[计划](docs/plans/2026-10-30-m2-playwright-package.md#task-10-文档消费者示例对真应用验收与发布准备)，结果见[候选检查与缺口](docs/cross-repo/2026-11-17-m2-readiness.md)。Task 1–9 主要实现已落地，旧未勾选框不授权重做。
 - 定价 B 包消费的 P1/P2 候选、验证与剩余门禁见[执行记录](docs/cross-repo/2026-11-19-pricing-b-implementation.md)，不据草案提前添加接口。
+- 团队工作区 P1/P2/J1 的包侧设计、计划及生产方接收证据见[团队工作区回执](docs/cross-repo/2026-11-28-team-workspaces-implementation.md)。
 - [包设计](docs/specs/2026-10-30-m2-playwright-package-design.md)是维护来源，相关章节按需读取；历史实施步骤、[迁移结果](docs/cross-repo/codex-migration-result.md)及[预检快照](docs/cross-repo/codex-migration-preflight.md)仅供追溯，不默认通读，不用旧冲突覆盖后继决定。
 - [freshStorage spike](docs/spikes/fresh-storage.md)：恢复方式、清理范围与历史预算依据。
 - app 产品决定：`agilelynx-app` 的 `PLAN.md`、`docs/decisions.md`；业务待办在其 `docs/open-items.md`，消费者示例验收在 `examples/playwright-basic/README.md`。跨仓指针用仓名和仓内路径，不写本机路径。
