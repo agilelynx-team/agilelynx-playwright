@@ -10,7 +10,7 @@ import { openWorkerSession, warn, WORKER_SETUP_TIMEOUT_MS, type AgilelynxConfig,
 // take precedence over these star re-exports.
 export * from '@playwright/test';
 export { AgilelynxError, hintFor } from './errors.js';
-export type { EnvSpec } from './env-spec.js';
+export type { EnvSpec, EnvSpecV2, ScenarioSpec } from './env-spec.js';
 export { AppClient } from './client.js';
 export type { ProfileItem, StartResult, StorageState, LicenseStatus, Signal, ProfileAccessStatus, ProfileAccessItem, ProfileAccessLimit } from './client.js';
 export type { AgilelynxOptions, AgilelynxConfig, WorkerSession } from './session.js';
@@ -82,7 +82,7 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
       const configDir = configFile ? dirname(configFile) : process.cwd();
       let session: WorkerSession;
       try {
-        session = await openWorkerSession(agilelynx, workerInfo.parallelIndex, configDir, headless);
+        session = await openWorkerSession(agilelynx, workerInfo.parallelIndex, configDir, headless, workerInfo.project.name);
       } catch (e) {
         warnHint(e);
         throw e;
@@ -158,6 +158,9 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
         mode: s.mode,
         consoleErrors: s.counters.consoleErrors,
         failedRequests: s.counters.failedRequests,
+        ...(s.runId !== undefined ? { runId: s.runId } : {}),
+        ...(s.profileUsageId !== undefined ? { profileUsageId: s.profileUsageId } : {}),
+        ...(s.accountContextId !== undefined ? { accountContextId: s.accountContextId } : {}),
       };
       await testInfo.attach('agilelynx-meta', { body: JSON.stringify(body), contentType: 'application/json' });
     },

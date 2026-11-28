@@ -13,14 +13,15 @@
 
 - [x] 复核 app API3.3 候选的路由、DTO、错误与生命周期、能力、v1/v2 schema、兼容向量及 SHA。读取结果和待澄清差异见[消费审阅](../cross-repo/2026-11-28-team-workspaces-implementation.md#api33-消费审阅)。
 - [x] 将候选向量用于 API2 客户端的合成兼容测试，验证旧 stop 在换 Bearer 后服从业务锁定，v2 场景也不会在 API2 上查询档案或 fallback。
-- [ ] 接收 app 冻结回执，复核差异关闭情况和最终 SHA。按生产方交付同步分发 schema、向量和 `test/vectors/SOURCE.md`。
-- [ ] 为 `src/{client,discovery,session,env-spec,cli,index,errors}.ts` 先补红灯测试。检查 API2 遇 v2、缺团队能力、API3 v1 固定个人、同名不同 UUID、分页、`parallelIndex`、401 继续与拒绝重放、启动响应丢失、旧 claim 释放、团队任何 fallback 禁用，以及只读 doctor。团队意图须在可能触发连接 fallback 之前确定。
-- [ ] 实现、跑定向与完整回归。更新 README 与 schema 导出，检查现有 v1 导出、类型和零运行时依赖。
+- [x] 接收 app API3.5 冻结回执，复核差异关闭情况和最终 SHA。同步分发 schema、向量及来源。
+- [x] 验证 API2 遇 v2、缺团队能力、API3 v1 固定个人、分页同名不同 UUID、`parallelIndex`、Bearer 更新及拒绝错主体重放、启动响应丢失、旧 claim 保护、团队禁用 fallback，以及只读 doctor。
+- [x] 实现并运行定向和完整回归。更新 README 与 schema 导出，检查现有 v1 导出、类型和零运行时依赖。
 
 ## P2 · 消费 A5 报告与附件
 
-- [ ] 用 app 冻结的 run/usage/signal/附件示例给 `src/{reporter,session,index,client}.ts` 写回归。覆盖同 project 多 worker、同 slot 重试、reporter 登记后 worker 启动前切号、缺失关联、晚到响应、重复信号、附件登记拒绝与收尾超时，保留个人 API2 路径。
-- [ ] 实现并运行构建、单测、集成、措辞、导出检查。分别记录报告登记和测试退出码。与 app 互核多 worker 实际 usage 和附件快照证据。
+- [x] 实现作用域报告与 run 交接、实际 usage、附件登记及错误边界，保留个人 API2。合成验证包括登记响应迟到、双 worker、同 slot 新 usage、错主体拒绝、附件根外及登记拒绝、收尾与原退出码。
+- [x] 跑构建、单测、集成、措辞与导出检查。结果见[冻结消费回执](../cross-repo/2026-11-28-team-workspaces-implementation.md#api35-冻结消费)。
+- [ ] 与 app 互核真应用多 worker usage、同 run 信号幂等和附件快照证据，纳入 J1。
 
 ## J1 · 协同 app 联调
 

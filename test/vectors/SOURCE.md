@@ -19,8 +19,8 @@
 - Synthetic IDs, CDP port and display messages are normalized by the producer. Compatibility sentinels define no product code. The copy supplies consumer tests, not entitlement policy or proof of real-app acceptance.
 - Update only after reviewing the producer revision and recording its new digest; verify byte equality across repos explicitly. Tests read the local copy and do not require a sibling checkout.
 
-## Team workspaces API3 candidate and Env Spec v2
+## Team workspaces API3 and Env Spec v2
 
-- Source repo: `agilelynx-app`, commit `3412baf702a0f9df350dbfbc4597a3451ec5942a`.
-- Byte-for-byte test copies of `docs/cross-repo/local-api-v3.examples.json` and `docs/cross-repo/env-spec-v2.examples.json`. Versions, SHA-256 digests and review status are in the [consumer receipt](../../docs/cross-repo/2026-11-28-team-workspaces-implementation.md#api33-消费审阅).
-- These copies exercise synthetic compatibility while the producer resolves the candidate. Sync again against the producer's frozen receipt before wiring API3 or distributing its schema.
+- Source repo: `agilelynx-app`, commit `277b4e0`, frozen API revision `2026-11-28-api3.5`, Env Spec version `2`.
+- Byte-for-byte test copies of `docs/cross-repo/local-api-v3.examples.json` and `docs/cross-repo/env-spec-v2.examples.json`. The latter retains its previous digest.
+- `docs/cross-repo/env-spec-v2.schema.json` is distributed byte-for-byte as `schema/env-spec-v2.schema.json` beside the referenced v1 schema. API3 DTO schema stays at the producer. SHA-256 digests and integration scope are in the [consumer receipt](../../docs/cross-repo/2026-11-28-team-workspaces-implementation.md#api35-冻结消费).

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agilelynx Env Spec v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "workspaceId",
+    "groupId",
+    "profiles",
+    "name",
+    "kernelMajor"
+  ],
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "workspaceId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "groupId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "$schema": {
+      "$ref": "env-spec.schema.json#/properties/$schema"
+    },
+    "name": {
+      "$ref": "env-spec.schema.json#/properties/name"
+    },
+    "kernelMajor": {
+      "$ref": "env-spec.schema.json#/properties/kernelMajor"
+    },
+    "timezoneId": {
+      "$ref": "env-spec.schema.json#/properties/timezoneId"
+    },
+    "locale": {
+      "$ref": "env-spec.schema.json#/properties/locale"
+    },
+    "viewport": {
+      "$ref": "env-spec.schema.json#/properties/viewport"
+    },
+    "colorScheme": {
+      "$ref": "env-spec.schema.json#/properties/colorScheme"
+    },
+    "reducedMotion": {
+      "$ref": "env-spec.schema.json#/properties/reducedMotion"
+    },
+    "geolocation": {
+      "$ref": "env-spec.schema.json#/properties/geolocation"
+    },
+    "baseUrl": {
+      "$ref": "env-spec.schema.json#/properties/baseUrl"
+    },
+    "permissions": {
+      "$ref": "env-spec.schema.json#/properties/permissions"
+    },
+    "offline": {
+      "$ref": "env-spec.schema.json#/properties/offline"
+    },
+    "extraHttpHeaders": {
+      "$ref": "env-spec.schema.json#/properties/extraHttpHeaders"
+    }
+  }
+}

@@ -1,8 +1,8 @@
 import type { BrowserContext, Page } from '@playwright/test';
-import type { EnvSpec } from './env-spec.js';
+import type { ScenarioSpec } from './env-spec.js';
 
 /** Context-level run layer: applies once to the default context. */
-export async function applyContextLayer(ctx: BrowserContext, spec: EnvSpec): Promise<void> {
+export async function applyContextLayer(ctx: BrowserContext, spec: ScenarioSpec): Promise<void> {
   if (spec.offline !== undefined) await ctx.setOffline(spec.offline);
   if (spec.extraHttpHeaders) await ctx.setExtraHTTPHeaders(spec.extraHttpHeaders);
   if (spec.permissions) {
@@ -10,7 +10,7 @@ export async function applyContextLayer(ctx: BrowserContext, spec: EnvSpec): Pro
   }
 }
 
-async function replayOnce(page: Page, spec: EnvSpec): Promise<void> {
+async function replayOnce(page: Page, spec: ScenarioSpec): Promise<void> {
   if (spec.viewport) await page.setViewportSize(spec.viewport);
   if (spec.colorScheme || spec.reducedMotion) {
     await page.emulateMedia({
@@ -34,7 +34,7 @@ async function replayOnce(page: Page, spec: EnvSpec): Promise<void> {
  * function awaits (and lazily starts) that same replay for a given page. Errors from a page that
  * was closed meanwhile are swallowed.
  */
-export function installPageReplay(ctx: BrowserContext, spec: EnvSpec): (page: Page) => Promise<void> {
+export function installPageReplay(ctx: BrowserContext, spec: ScenarioSpec): (page: Page) => Promise<void> {
   const runs = new WeakMap<Page, Promise<void>>();
   const replay = (page: Page): Promise<void> => {
     let run = runs.get(page);

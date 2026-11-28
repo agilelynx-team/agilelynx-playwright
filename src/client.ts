@@ -1,6 +1,8 @@
 import { readDiscovery } from './discovery.js';
 import { AgilelynxError, errorFromBody, hintFor } from './errors.js';
+import type { ScenarioSpec } from './env-spec.js';
 import { parseProfileAccess, type ProfileAccessStatus } from './profile-access.js';
+import { parseAccountContext, ScopedClient, scopeChanged, type AccountContext } from './scoped-client.js';
 export type { ProfileAccessStatus, ProfileAccessItem, ProfileAccessLimit } from './profile-access.js';
 
 export interface ProfileItem {
@@ -139,6 +141,9 @@ export class AppClient {
   readonly #startTimeoutMs: number;
   #port: number;
   #token: string;
+  #apiVersion = 2;
+  #teamWorkspaces = false;
+  #context?: Promise<AccountContext>;
 
   private constructor(dir: string, port: number, token: string, timeoutMs: number, startTimeoutMs: number) {
     this.#dir = dir;
@@ -161,7 +166,7 @@ export class AppClient {
         '发现文件可能已过期：重启应用',
       );
     }
-    const { apiVersion } = st as { apiVersion?: unknown };
+    const { apiVersion, capabilities } = st as { apiVersion?: unknown; capabilities?: unknown };
     if (!(typeof apiVersion === 'number' && apiVersion >= 2)) {
       throw new AgilelynxError(
         'app_too_old',
@@ -169,8 +174,33 @@ export class AppClient {
         hintFor('app_too_old'),
       );
     }
+    client.#apiVersion = apiVersion;
+    client.#teamWorkspaces = apiVersion >= 3 && Array.isArray(capabilities) && capabilities.includes('team-workspaces-v1');
     return client;
   }
+
+  async workspace(spec?: ScenarioSpec, expectedContext?: string): Promise<ScopedClient | undefined> {
+    if (spec?.version === 2 && !this.#teamWorkspaces) {
+      throw new AgilelynxError('app_too_old', '应用尚未启用团队工作区 API3', hintFor('app_too_old'));
+    }
+    if (this.#apiVersion < 3) {
+      if (expectedContext !== undefined) throw scopeChanged();
+      return undefined;
+    }
+    this.#context ??= this.#request('GET', '/context').then(parseAccountContext);
+    const context = await this.#context;
+    if (expectedContext !== undefined && context.accountContextId !== expectedContext) throw scopeChanged();
+    return new ScopedClient(
+      context.accountContextId,
+      spec?.version === 2 ? spec.workspaceId : context.personalWorkspaceId,
+      spec?.version === 2 ? spec.groupId : undefined,
+      (method, path, body, timeout) => this.#request(method, path, body, true, timeout, context),
+      this.#timeoutMs,
+      this.#startTimeoutMs,
+    );
+  }
+
+  get apiVersion(): number { return this.#apiVersion; }
 
   toJSON(): Record<string, never> {
     return {};
@@ -213,9 +243,13 @@ export class AppClient {
     return this.#request('GET', '/license');
   }
 
-  async #once(method: string, path: string, body: unknown, auth: boolean, timeoutMs: number): Promise<Response> {
+  async #once(
+    method: string, path: string, body: unknown, auth: boolean, timeoutMs: number,
+    context?: AccountContext, discovery = { port: this.#port, token: this.#token },
+  ): Promise<Response> {
     const headers: Record<string, string> = {};
-    if (auth) headers['authorization'] = `Bearer ${this.#token}`;
+    if (auth) headers['authorization'] = `Bearer ${discovery.token}`;
+    if (context) headers['x-agilelynx-context'] = context.accountContextId;
     let payload: string | undefined;
     if (body !== undefined) {
       headers['content-type'] = 'application/json';
@@ -223,11 +257,26 @@ export class AppClient {
     }
     const init: RequestInit = { method, headers, signal: AbortSignal.timeout(timeoutMs) };
     if (payload !== undefined) init.body = payload;
-    return fetch(`http://127.0.0.1:${this.#port}/api/v1${path}`, init);
+    return fetch(`http://127.0.0.1:${discovery.port}/api/v1${path}`, { ...init, redirect: 'error' });
   }
 
-  async #reload(): Promise<void> {
+  async #reload(context?: AccountContext, timeoutMs = this.#timeoutMs): Promise<void> {
     const d = await readDiscovery(this.#dir);
+    if (context) {
+      let current: AccountContext;
+      try {
+        const response = await this.#once('GET', '/context', undefined, true, timeoutMs, undefined, d);
+        current = parseAccountContext(await this.#read(response, 'GET', '/context', true, timeoutMs));
+      } catch (error) {
+        if (error instanceof AgilelynxError) throw error;
+        if (isTimeout(error)) throw timedOut('GET', '/context', timeoutMs);
+        throw notRunning('无法重新核对应用主体');
+      }
+      if (current.accountContextId !== context.accountContextId ||
+          current.personalWorkspaceId !== context.personalWorkspaceId || current.accountId !== context.accountId) {
+        throw scopeChanged();
+      }
+    }
     this.#port = d.port;
     this.#token = d.token;
   }
@@ -237,26 +286,37 @@ export class AppClient {
    * processed: connection refused, or a 401 (Bearer rejected). Any other failure
    * is not retried, so non-idempotent calls never run twice.
    */
-  async #request<T>(method: string, path: string, body?: unknown, auth = true, timeoutMs = this.#timeoutMs): Promise<T> {
+  async #request<T>(method: string, path: string, body?: unknown, auth = true, timeoutMs = this.#timeoutMs, context?: AccountContext): Promise<T> {
+    const deadline = context ? performance.now() + timeoutMs : undefined;
+    const remaining = (): number => {
+      if (deadline === undefined) return timeoutMs;
+      const ms = Math.ceil(deadline - performance.now());
+      if (ms <= 0) throw timedOut(method, path, timeoutMs);
+      return ms;
+    };
     let res: Response | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        res = await this.#once(method, path, body, auth, timeoutMs);
+        res = await this.#once(method, path, body, auth, remaining(), context);
       } catch (err) {
+        if (err instanceof AgilelynxError) throw err;
         if (isTimeout(err)) throw timedOut(method, path, timeoutMs);
         if (!isConnRefused(err)) throw notRunning('连接失败');
         if (attempt === 1) throw notRunning('连接被拒绝');
-        await this.#reload(); // throws app_not_running when files are gone
+        await this.#reload(context, remaining());
         continue;
       }
       if (res.status === 401 && auth && attempt === 0) {
         await res.arrayBuffer().catch(() => undefined);
-        await this.#reload();
+        await this.#reload(context, remaining());
         continue;
       }
       break;
     }
-    const r = res!;
+    return this.#read(res!, method, path, auth, timeoutMs);
+  }
+
+  async #read<T>(r: Response, method: string, path: string, auth: boolean, timeoutMs: number): Promise<T> {
     if (r.status === 204) return undefined as T;
     let text: string;
     try {

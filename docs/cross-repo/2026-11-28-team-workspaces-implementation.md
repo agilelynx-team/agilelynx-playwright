@@ -52,4 +52,28 @@ P1a 已完成。回环 HTTP 测试支持在实际请求到达后控制回复，�
 
 本批 `npm run build`、`npm test`（15 文件 / 234 项，含新增回归）、措辞、文档链接和差异检查均通过。集成沿用首批测试记录。
 
-P1b/P2 运行时接线等待 app 澄清和冻结。A3.0 单独约束完整同步，app 牵头 J1。推送、部署与真实 app 联合验收均未执行。
+三处审阅差异由 app API3.5 关闭，见下文。
+
+## API3.5 冻结消费
+
+来源为 `agilelynx-app` 的 `277b4e0` 及该提交的 `docs/cross-repo/2026-11-28-team-workspaces-implementation.md`。冻结修订 `2026-11-28-api3.5` 恢复基线读取外层，固定 GET claim 成对 query、无请求体，并约束 revision 的非负 i64 范围。Env Spec v2 schema 与向量沿用 API3.3 表中摘要。
+
+| app 来源（`docs/cross-repo/`） | SHA-256 |
+| --- | --- |
+| `local-api-shape.md` | `925e597fb95947972e050b4e048b528dfb233d52b5135b9c2249d425c1f15bb4` |
+| `local-api-v3.schema.json` | `ca67d1197e29d92d2c21d676667273937897199cf3ea859ac3b2efbfbf4237d6` |
+| `local-api-v3.examples.json` | `87538460cb5bd8cfc43da785ab34f3aa0b625813d85619996697cbc6069f98ed` |
+
+P1b 接线覆盖 API2 个人兼容、API3 v1 显式个人与 v2 团队范围、主体变化时拒绝重放、UUID 与 `parallelIndex`、attempt 恢复与 claim 停止、基线和只读诊断。团队全程禁用 fallback。P2 按项目组登记、使用实际启动 usage、批量上报并登记应用批准的附件。Playwright 的 reporter 启动回调与 worker 创建可能重叠，包用权限受限的临时文件原子交接运行关联，worker 最多等 5 秒，文件只携带本地上下文、运行引用和配置摘要。已登记运行的 reporter 只上报匹配该运行与主体的 scoped worker 信号。收尾超时后停止派发该批剩余请求。
+
+本批 `npm run build`、`npm test` 254/254、`npm run test:e2e` 50/50、措辞、差异、两版 schema 导出和零运行时依赖检查通过。重新确认冻结 SHA、四份分发/向量副本字节一致和 47 个 API3、8 个 Env Spec v2 结构向量。双 worker 集成使用测试 Chromium 和假本地 API，控制 worker 在 run 登记响应之前启动，再验证每个 worker 的启动引用和实际 usage、按信号登记附件以及登记拒绝不改变退出码。真 app 证据见下节，包侧尚未执行 J1。
+
+### 现场验收清单
+
+| 验收 | owner 现场输入或操作 | 自动执行责任及当前入口 |
+| --- | --- | --- |
+| 真 app / 两 worker / N 与 N−1 | 提供或安排可交互的 macOS、Windows 测试设备及测试账号时段。现场有系统授权提示时由设备持有人确认。 | **app / 内核责任方** 准备测试构建、有效测试票、同品牌 N 和 N−1 的 major/build 或正式标识，建立隔离数据和每个大版本两份合法 Profile。**包** 核对握手、固定 Env Spec，按 N、N−1 分开跑两次 `workers=2`，自动比对两槽选档与实际构建。个人 API2 示例已有程序入口，真实窗口及第二内核证据仍待 app 确认。团队完整入口仍缺。 |
+| 基线 | 若真实测试站点需要交互登录，由获授权人员准备测试账号登录态并在应用或终端确认，现场响应系统钥匙串提示。 | **包** 执行保存和恢复测试、验证会话与测试写入隔离，只记录数量。**app** 准备合法 Profile 和基线、核对本机存储及清理。个人 CLI 已有入口；团队需 A2 的 claim 和基线路由可用，涉及完整同步的验收还依赖 A3。 |
+| GUI 报告与附件 | 现场打开应用「测试报告」核对两次运行在正确工作区或组下显示，必要时在 GUI 对测试附件路径做显式授权。 | **包** 生成测试和报告，自动核对运行 ID、两个 worker 的真实 usage、附件关联和退出码。**app** 核对 GUI 渲染、审批持久化、同步和下载。调试候选可验局部报告和 signals；端到端团队真实启动 usage、附件与 GUI 仍待 A2/A5。 |
+
+常规构建、单测和假 API/CDP 集成由包执行。app `42e222e` 在隔离 macOS 调试桌面已验证进程启动与 fixture 可用性，当前可手测工作区、分组、邀请、成员与 Profile 摘要；这轮由 app 提供合成账号与验证码，无需 owner 自备 Windows 或解锁钥匙串。步骤见 app 同名回执的「人工验收准备」。本轮包侧对选定本机发现位置的只读探测未取得可用握手。app 调试候选握手仍为 API2，尚未公告 `team-workspaces-v1`。J1 按可用入口逐项由 app 牵头，A3.0 仍约束完整状态同步。历史 Task 10 继续用原验收表。

@@ -3,11 +3,12 @@ import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { AppClient, type ProfileItem, type StorageState } from './client.js';
+import { AppClient, type StorageState } from './client.js';
 import { readDiscovery, resolveAppDataDir } from './discovery.js';
-import { loadEnvSpec, type EnvSpec } from './env-spec.js';
+import { isUuid, loadEnvSpec, type ScenarioSpec } from './env-spec.js';
 import { AgilelynxError, hintFor } from './errors.js';
-import { connectDefaultContext, startBodyFor, startProfileReady } from './session.js';
+import { connectDefaultContext, startSessionProfile } from './session.js';
+import type { ScopedClient, ScopedProfile } from './scoped-client.js';
 import { readLocalStorage, webOrigin, type LocalStorageItem } from './storage.js';
 import type { BrowserContext } from '@playwright/test';
 
@@ -18,7 +19,7 @@ export interface CliIO {
 }
 
 const USAGE = `用法：
-  agilelynx baseline save --env <file> --profile <name> [--no-wait]
+  agilelynx baseline save --env <file> --profile <name-or-uuid> [--no-wait]
   agilelynx doctor [--env <file>]
 `;
 
@@ -110,11 +111,14 @@ async function baselineSave(args: string[], io: CliIO): Promise<number> {
   }
   if (!values.env || !values.profile) throw new UsageError('baseline save 需要 --env 与 --profile');
 
-  const client = await AppClient.connect(resolveAppDataDir());
   const { spec } = await loadEnvSpec(values.env, process.cwd());
-  const profile = (await client.profiles()).find((p) => p.name === values.profile);
+  if (spec.version === 2 && !isUuid(values.profile)) throw new UsageError('团队场景的 --profile 需要 Profile UUID');
+  const client = await AppClient.connect(resolveAppDataDir());
+  const scope = await client.workspace(spec);
+  const profile = (await (scope ?? client).profiles()).find((p) =>
+    spec.version === 2 ? p.id === values.profile : p.name === values.profile);
   if (!profile) {
-    throw new AgilelynxError('profile_not_found', `应用里没有名为「${values.profile}」的 Profile`, hintFor('profile_not_found'));
+    throw new AgilelynxError('profile_not_found', `应用里没有匹配「${values.profile}」的 Profile`, hintFor('profile_not_found'));
   }
   if (profile.kernelMajor !== spec.kernelMajor) {
     throw new AgilelynxError(
@@ -124,35 +128,24 @@ async function baselineSave(args: string[], io: CliIO): Promise<number> {
     );
   }
 
-  const stop = async (): Promise<void> => {
-    try {
-      await client.stop(profile.id);
-    } catch (e) {
-      io.stderr.write(`[agilelynx] 停止 Profile「${profile.name}」失败：${errMsg(e)}\n`);
-    }
-  };
-
-  // Same start as a worker session, including the cdpReady:false stop-and-retry.
-  let started;
-  try {
-    started = await startProfileReady(client, profile, startBodyFor(spec, false), spec, stop, {
-      warn: (m) => void io.stderr.write(`[agilelynx] ${m}\n`),
-    });
-  } catch (e) {
-    if (e instanceof AgilelynxError && e.code === 'profile_busy') e.hint = '请先关闭该档案的手工窗口';
-    throw e;
-  }
+  const opened = await startSessionProfile(client, scope, profile, spec, false, undefined,
+    (message) => void io.stderr.write(`[agilelynx] ${message}\n`)).catch((error: unknown) => {
+    if (error instanceof AgilelynxError && error.code === 'profile_busy') error.hint = '请先关闭该档案的手工窗口';
+    throw error;
+  });
+  const { started } = opened;
 
   // From here on the profile is running: every exit goes through cleanup.
   let browser: { close(): Promise<void> } | undefined;
-  const cleanup = async (): Promise<void> => {
+  let closing: Promise<void> | undefined;
+  const cleanup = (waitForSync = false): Promise<void> => closing ??= (async () => {
     try {
       await browser?.close();
     } catch (e) {
       io.stderr.write(`[agilelynx] 断开 CDP 连接失败：${errMsg(e)}\n`);
     }
-    await stop();
-  };
+    await opened.stop(waitForSync);
+  })();
   try {
     for (const w of started.warnings ?? []) io.stderr.write(`[agilelynx] ${w}\n`);
     const attached = await connectDefaultContext(started.cdpEndpoint, spec.kernelMajor);
@@ -167,8 +160,11 @@ async function baselineSave(args: string[], io: CliIO): Promise<number> {
     if (probed.failed.length > 0) {
       io.stderr.write(`[agilelynx] ${probed.failed.length} 个站点的 localStorage 未能读取，未计入基线\n`);
     }
-    await client.putBaseline(profile.id, state);
-    await cleanup();
+    // A team baseline is written only after this run's claim and lease finish.
+    if (spec.version === 2) await cleanup(true);
+    if (scope) await scope.putBaseline(profile, state);
+    else await client.putBaseline(profile.id, state);
+    await cleanup().catch(() => {});
     io.stdout.write(`已保存基线：${state.origins.length} 个站点，${state.cookies.length} 个 cookie\n`);
     return 0;
   } catch (e) {
@@ -223,7 +219,7 @@ async function doctor(args: string[], io: CliIO): Promise<number> {
   }
 
   // 3: Env Spec (independent of the app)
-  let spec: EnvSpec | undefined;
+  let spec: ScenarioSpec | undefined;
   if (values.env) {
     try {
       spec = (await loadEnvSpec(values.env, process.cwd())).spec;
@@ -234,19 +230,34 @@ async function doctor(args: string[], io: CliIO): Promise<number> {
   }
 
   // 4: Profiles exist with matching kernel major
-  let profiles: ProfileItem[] | undefined;
+  let scope: ScopedClient | undefined;
+  let scopeAvailable = true;
+  if (client && (!values.env || spec)) {
+    try {
+      scope = await client.workspace(spec);
+    } catch (error) {
+      scopeAvailable = false;
+      fail('工作区', error);
+    }
+  }
+  let profiles: ScopedProfile[] | undefined;
+  const profileFor = (reference: string | { id: string }) =>
+    profiles?.find((p) => typeof reference === 'string' ? p.name === reference : p.id === reference.id);
   if (values.env) {
     if (!client) skip('Profile', '应用不可用');
     else if (!spec) skip('Profile', 'Env Spec 检查未通过');
+    else if (!scopeAvailable) skip('Profile', '工作区检查未通过');
     else {
       try {
-        profiles = await client.profiles();
+        profiles = await (scope ?? client).profiles();
         const problems: string[] = [];
-        for (const name of spec.profiles) {
-          const p = profiles.find((x) => x.name === name);
-          if (!p) problems.push(`没有名为「${name}」的 Profile`);
+        for (const reference of spec.profiles) {
+          const p = profileFor(reference);
+          if (!p) problems.push(typeof reference === 'string'
+            ? `没有名为「${reference}」的 Profile`
+            : `没有匹配 UUID「${reference.id}」的 Profile`);
           else if (p.kernelMajor !== spec.kernelMajor) {
-            problems.push(`Profile「${name}」是 M${p.kernelMajor}，需要 M${spec.kernelMajor}`);
+            problems.push(`Profile「${p.name}」是 M${p.kernelMajor}，需要 M${spec.kernelMajor}`);
           }
         }
         if (problems.length === 0) line(true, `Profile：${spec.profiles.length} 个都存在，内核大版本 M${spec.kernelMajor}`);
@@ -259,9 +270,19 @@ async function doctor(args: string[], io: CliIO): Promise<number> {
 
   // Diagnostic only: the app decides a new start versus an existing-instance reconnect.
   if (!client) skip('档案启动资格', '应用不可用');
+  else if (!scopeAvailable || (values.env && !spec)) skip('档案启动资格', '工作区或 Env Spec 检查未通过');
+  else if (spec?.version === 2 && scope) {
+    try {
+      const access = await scope.teamAccess();
+      line(access.policyState === 'configured' && access.canRun && access.deviceEligible === true,
+        `团队启动资格：策略 ${access.policyState}，组运行权限 ${access.canRun ? '有' : '无'}，设备 ${access.deviceEligible === null ? '未知' : access.deviceEligible ? '可用' : '不可用'}`);
+    } catch (e) {
+      fail('团队启动资格', e);
+    }
+  }
   else {
     try {
-      const access = await client.profileAccess();
+      const access = await (scope ? scope.personalAccess() : client.profileAccess());
       const available = (access.state === 'anonymous' || access.state === 'authorized') && access.limit.kind !== 'unknown';
       const deviceZero = access.state === 'device_ineligible' && access.limit.kind === 'limited' && access.limit.value === 0;
       const limit = !available && !deviceZero ? '未知' : access.limit.kind === 'limited' ? String(access.limit.value)
@@ -272,9 +293,10 @@ async function doctor(args: string[], io: CliIO): Promise<number> {
       line(available, `档案启动资格：${access.state}，已用 ${access.used}，预留 ${access.reserved}，上限 ${limit}，可创建 ${available ? (access.canCreate ? '是' : '否') : deviceZero ? '否' : '未知'}`,
         available ? undefined : hint);
       if (available && spec && profiles) {
-        for (const name of spec.profiles) {
-          const profile = profiles.find((p) => p.name === name);
+        for (const reference of spec.profiles) {
+          const profile = profileFor(reference);
           if (!profile) continue; // Already reported by the Profile check.
+          const name = profile.name;
           const item = access.profiles.find((p) => p.id === profile.id);
           if (!item) {
             line(false, `新启动资格：${name} 缺少档案资格`, hintFor('entitlement_unavailable'));

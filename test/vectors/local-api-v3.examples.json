@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-28-api3.3",
+  "version": "2026-11-28-api3.5",
   "valid": [
     {
       "name": "handshake",
@@ -331,6 +331,84 @@
           "message": "Denied"
         }
       }
+    },
+    {
+      "name": "personal_baseline_has_saved_at",
+      "dto": "PersonalBaselineRead",
+      "value": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        },
+        "savedAt": 1795881600
+      }
+    },
+    {
+      "name": "team_baseline_allows_unknown_saved_at",
+      "dto": "TeamBaselineRead",
+      "value": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        },
+        "savedAt": null
+      }
+    },
+    {
+      "name": "personal_baseline_can_omit_query_claim",
+      "dto": "OptionalClaimQuery",
+      "value": {}
+    },
+    {
+      "name": "baseline_claim_query_pair",
+      "dto": "ClaimQuery",
+      "value": {
+        "instanceId": "00000000-0000-4000-8000-000000000007",
+        "claimId": "00000000-0000-4000-8000-000000000008"
+      }
+    },
+    {
+      "name": "revision_i64_max",
+      "dto": "Revision",
+      "value": "9223372036854775807"
+    },
+    {
+      "name": "personal_baseline_write_is_storage_state",
+      "dto": "Baseline",
+      "value": {
+        "cookies": [],
+        "origins": []
+      }
+    },
+    {
+      "name": "team_baseline_write_has_revision",
+      "dto": "BaselineWrite",
+      "value": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        },
+        "expectedBaselineRevision": null
+      }
+    },
+    {
+      "name": "personal_baseline_accepts_query_pair",
+      "dto": "OptionalClaimQuery",
+      "value": {
+        "instanceId": "00000000-0000-4000-8000-000000000007",
+        "claimId": "00000000-0000-4000-8000-000000000008"
+      }
+    },
+    {
+      "name": "team_baseline_preserves_known_saved_at",
+      "dto": "TeamBaselineRead",
+      "value": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        },
+        "savedAt": 1795881600
+      }
     }
   ],
   "invalid": [
@@ -426,6 +504,88 @@
         "attachmentId": "00000000-0000-4000-8000-000000000013",
         "path": "/tmp/synthetic-run/trace.zip"
       }
+    },
+    {
+      "name": "baseline_read_requires_envelope",
+      "dto": "PersonalBaselineRead",
+      "value": {
+        "cookies": [],
+        "origins": []
+      }
+    },
+    {
+      "name": "personal_baseline_rejects_half_claim",
+      "dto": "OptionalClaimQuery",
+      "value": {
+        "instanceId": "00000000-0000-4000-8000-000000000007"
+      }
+    },
+    {
+      "name": "revision_i64_overflow",
+      "dto": "Revision",
+      "value": "9223372036854775808"
+    },
+    {
+      "name": "personal_baseline_read_rejects_null_saved_at",
+      "dto": "PersonalBaselineRead",
+      "value": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        },
+        "savedAt": null
+      }
+    },
+    {
+      "name": "team_baseline_read_requires_saved_at",
+      "dto": "TeamBaselineRead",
+      "value": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        }
+      }
+    },
+    {
+      "name": "team_baseline_read_requires_envelope",
+      "dto": "TeamBaselineRead",
+      "value": {
+        "cookies": [],
+        "origins": []
+      }
+    },
+    {
+      "name": "personal_baseline_write_rejects_read_envelope",
+      "dto": "Baseline",
+      "value": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        },
+        "savedAt": 1795881600
+      }
+    },
+    {
+      "name": "required_claim_query_rejects_empty",
+      "dto": "ClaimQuery",
+      "value": {}
+    },
+    {
+      "name": "required_claim_query_rejects_empty_claim_id",
+      "dto": "ClaimQuery",
+      "value": {
+        "instanceId": "00000000-0000-4000-8000-000000000007",
+        "claimId": ""
+      }
+    },
+    {
+      "name": "required_claim_query_rejects_unknown_key",
+      "dto": "ClaimQuery",
+      "value": {
+        "instanceId": "00000000-0000-4000-8000-000000000007",
+        "claimId": "00000000-0000-4000-8000-000000000008",
+        "extra": "1"
+      }
     }
   ],
   "behavior": [
@@ -472,18 +632,18 @@
     },
     {
       "name": "cross_group_hidden",
-      "precondition": "Valid context, profile belongs to inaccessible group",
+      "precondition": "Valid context and claim-shaped query, profile belongs to inaccessible group",
       "method": "GET",
-      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/status",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/status?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008",
       "status": 404,
       "code": "team_resource_not_found",
       "expect": {}
     },
     {
       "name": "viewer_baseline_denied",
-      "precondition": "Viewer sees summary without a permitted claim",
+      "precondition": "Viewer sees summary and sends a well-formed query without a permitted claim",
       "method": "GET",
-      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/baseline",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/baseline?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008",
       "status": 403,
       "code": "team_permission_denied",
       "expect": {}
@@ -623,6 +783,185 @@
         "hiddenIds": [],
         "teamUsage": 1
       }
+    },
+    {
+      "name": "personal_status_uses_query_claim",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles/00000000-0000-4000-8000-000000000006/status?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008",
+      "status": 200,
+      "code": null,
+      "expect": {}
+    },
+    {
+      "name": "team_status_accepts_query_keys_in_either_order",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/status?claimId=00000000-0000-4000-8000-000000000008&instanceId=00000000-0000-4000-8000-000000000007",
+      "status": 200,
+      "code": null,
+      "expect": {}
+    },
+    {
+      "name": "personal_baseline_reads_without_claim",
+      "precondition": "API3 available, valid Bearer and personal context, saved baseline and no live claim",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles/00000000-0000-4000-8000-000000000006/baseline",
+      "status": 200,
+      "code": null,
+      "expect": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        },
+        "savedAt": 1795881600
+      }
+    },
+    {
+      "name": "personal_baseline_reads_with_query_claim",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs, baseline saved",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles/00000000-0000-4000-8000-000000000006/baseline?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008",
+      "status": 200,
+      "code": null,
+      "expect": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        },
+        "savedAt": 1795881600
+      }
+    },
+    {
+      "name": "team_baseline_reads_using_query_claim",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs, baseline saved without a trustworthy save time",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/baseline?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008",
+      "status": 200,
+      "code": null,
+      "expect": {
+        "storageState": {
+          "cookies": [],
+          "origins": []
+        },
+        "savedAt": null
+      }
+    },
+    {
+      "name": "team_baseline_missing_after_valid_claim",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs, no baseline saved",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/baseline?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008",
+      "status": 404,
+      "code": "baseline_missing",
+      "expect": {}
+    },
+    {
+      "name": "personal_status_rejects_missing_claim_pair",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles/00000000-0000-4000-8000-000000000006/status",
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "team_status_rejects_partial_claim_pair",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/status?claimId=00000000-0000-4000-8000-000000000008",
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "team_baseline_rejects_missing_claim_pair",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/baseline",
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "personal_baseline_rejects_partial_claim_pair",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs, baseline saved",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles/00000000-0000-4000-8000-000000000006/baseline?instanceId=00000000-0000-4000-8000-000000000007",
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "personal_status_rejects_duplicate_instance_id",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles/00000000-0000-4000-8000-000000000006/status?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008&instanceId=00000000-0000-4000-8000-000000000007",
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "team_baseline_rejects_duplicate_decoded_claim_id",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/baseline?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008&claim%49d=00000000-0000-4000-8000-000000000008",
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "personal_baseline_rejects_unknown_query_key",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs, baseline saved",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles/00000000-0000-4000-8000-000000000006/baseline?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008&extra=1",
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "team_status_rejects_wrong_query_key_case",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/status?instanceId=00000000-0000-4000-8000-000000000007&ClaimId=00000000-0000-4000-8000-000000000008",
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "team_baseline_rejects_empty_claim_id",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/baseline?instanceId=00000000-0000-4000-8000-000000000007&claimId=",
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "personal_baseline_rejects_get_body",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs, baseline saved",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles/00000000-0000-4000-8000-000000000006/baseline?instanceId=00000000-0000-4000-8000-000000000007&claimId=00000000-0000-4000-8000-000000000008",
+      "body": {
+        "instanceId": "00000000-0000-4000-8000-000000000007",
+        "claimId": "00000000-0000-4000-8000-000000000008"
+      },
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
+    },
+    {
+      "name": "personal_status_rejects_body_in_place_of_query",
+      "precondition": "API3 available, valid Bearer and context, accessible profile and live claim for these IDs",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles/00000000-0000-4000-8000-000000000006/status",
+      "body": {
+        "instanceId": "00000000-0000-4000-8000-000000000007",
+        "claimId": "00000000-0000-4000-8000-000000000008"
+      },
+      "status": 400,
+      "code": "invalid_request",
+      "expect": {}
     }
   ]
 }

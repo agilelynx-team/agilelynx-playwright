@@ -40,6 +40,20 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
       return '应用已重启？重跑测试';
     case 'app_too_old':
       return '更新 Agilelynx 应用';
+    case 'local_scope_changed':
+      return '确认 Agilelynx 应用中的账号和工作区后重新运行';
+    case 'team_permission_denied':
+      return '在 Agilelynx 应用中检查项目组权限或附件授权';
+    case 'team_session_required':
+      return '在 Agilelynx 应用中重新登录后运行';
+    case 'team_disabled':
+      return '等待 Agilelynx 应用启用团队工作区能力';
+    case 'team_profile_busy':
+      return '在 Agilelynx 应用中查看当前使用状态，待 Profile 释放后重试';
+    case 'team_instance_changed':
+      return '在 Agilelynx 应用中查看当前实例；重新运行前确认旧实例已收尾';
+    case 'team_sync_unavailable':
+      return '在 Agilelynx 应用中检查团队同步状态';
     case 'env_spec_invalid':
       return '检查 Env Spec 文件内容，参考 schema/env-spec.schema.json';
     case 'profile_not_found':

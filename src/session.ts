@@ -1,12 +1,14 @@
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { AppClient, REQUEST_TIMEOUT_MS, START_TIMEOUT_MS, type StartBody, type StartResult, type StorageState } from './client.js';
 import { resolveAppDataDir } from './discovery.js';
-import { loadEnvSpec, type EnvSpec } from './env-spec.js';
+import { loadEnvSpec, type ScenarioSpec } from './env-spec.js';
 import { AgilelynxError, hintFor } from './errors.js';
 import { applyContextLayer, installPageReplay } from './layers.js';
 import { openFallbackSession } from './fallback.js';
 import { createCounters, trackPage, type Counters } from './meta.js';
 import { restoreBaseline, trackOrigins } from './storage.js';
+import { envSpecDigest, reporterRunBinding } from './run-binding.js';
+import type { RunBinding, ScopedClient, ScopedProfile } from './scoped-client.js';
 
 export interface AgilelynxOptions {
   agilelynx: {
@@ -23,10 +25,13 @@ export type AgilelynxConfig = AgilelynxOptions['agilelynx'];
 
 export interface WorkerSession {
   mode: 'agilelynx' | 'fallback';
-  spec: EnvSpec;
+  spec: ScenarioSpec;
   specPath: string;
   profileName?: string;
   profileId?: string;
+  profileUsageId?: string | null;
+  runId?: string;
+  accountContextId?: string;
   context: BrowserContext;
   browser: Browser;
   kernelBuild?: number;
@@ -84,9 +89,9 @@ export function saveCommand(specPath: string, profileName: string): string {
  * The Profile's baseline, fetched once per worker; never written to disk or logged. The save hint
  * names the absolute Env Spec path: the CLI resolves --env against its own working directory.
  */
-async function fetchBaseline(client: AppClient, id: string, specPath: string, profileName: string): Promise<StorageState> {
+async function fetchBaseline(load: () => Promise<{ storageState: StorageState }>, specPath: string, profileName: string): Promise<StorageState> {
   try {
-    return (await client.getBaseline(id)).storageState;
+    return (await load()).storageState;
   } catch (e) {
     if (e instanceof AgilelynxError && e.code === 'baseline_missing') {
       e.hint = `freshStorage 需要基线：运行 ${saveCommand(specPath, profileName)}`;
@@ -96,7 +101,7 @@ async function fetchBaseline(client: AppClient, id: string, specPath: string, pr
 }
 
 /** `start` request body: process-level runtime from the Env Spec. */
-export function startBodyFor(spec: EnvSpec, headless: boolean): StartBody {
+export function startBodyFor(spec: ScenarioSpec, headless: boolean): StartBody {
   const runtime: { timezoneId?: string; locale?: string } = {};
   if (spec.timezoneId) runtime.timezoneId = spec.timezoneId;
   if (spec.locale) runtime.locale = spec.locale;
@@ -157,7 +162,7 @@ export interface StartReadyOptions {
 
 const fitsBefore = (deadline: number, extraMs = 0): boolean => Date.now() + extraMs + START_TIMEOUT_MS <= deadline;
 
-function kernelHint(e: unknown, spec: EnvSpec): void {
+function kernelHint(e: unknown, spec: ScenarioSpec): void {
   if (e instanceof AgilelynxError && e.code === 'kernel_missing') {
     e.hint = hintFor('kernel_missing', undefined, { kernelMajor: spec.kernelMajor });
   }
@@ -180,7 +185,7 @@ export async function startProfileReady(
   client: AppClient,
   profile: { id: string; name: string },
   body: StartBody,
-  spec: EnvSpec,
+  spec: ScenarioSpec,
   stop: () => Promise<void>,
   opts: StartReadyOptions = {},
 ): Promise<StartResult & { cdpEndpoint: string }> {
@@ -234,13 +239,14 @@ export async function openWorkerSession(
   parallelIndex: number,
   configDir: string,
   playwrightHeadless = true,
+  project?: string,
 ): Promise<WorkerSession> {
+  const loaded = await loadEnvSpec(envSpecArg(opts), configDir);
   try {
-    return await openAgilelynxSession(opts, parallelIndex, configDir);
+    return await openAgilelynxSession(opts, parallelIndex, loaded, project);
   } catch (e) {
-    if (opts.fallback !== 'playwright' || !fallbackEligible(e)) throw e;
-    const { spec, absPath } = await loadEnvSpec(envSpecArg(opts), configDir);
-    return openFallbackSession(spec, absPath, opts.headless ?? playwrightHeadless);
+    if (loaded.spec.version === 2 || opts.fallback !== 'playwright' || !fallbackEligible(e)) throw e;
+    return openFallbackSession(loaded.spec, loaded.absPath, opts.headless ?? playwrightHeadless);
   }
 }
 
@@ -255,24 +261,31 @@ function envSpecArg(opts: AgilelynxConfig): string {
 async function openAgilelynxSession(
   opts: AgilelynxConfig,
   parallelIndex: number,
-  configDir: string,
+  { spec, absPath, text }: Awaited<ReturnType<typeof loadEnvSpec>>,
+  project?: string,
 ): Promise<WorkerSession> {
-  const client = await AppClient.connect(resolveAppDataDir(opts.appDataDir));
-
-  const { spec, absPath } = await loadEnvSpec(envSpecArg(opts), configDir);
-
-  const profileName = spec.profiles[parallelIndex];
-  if (profileName === undefined) {
+  const dir = resolveAppDataDir(opts.appDataDir);
+  const client = await AppClient.connect(dir);
+  const binding = project !== undefined && client.apiVersion >= 3 ? await reporterRunBinding(project) : undefined;
+  if (binding && (binding.appDataDir !== dir || binding.envSpecDigest !== envSpecDigest(text))) {
+    throw new AgilelynxError('env_spec_invalid', 'worker 的应用目录或 Env Spec 已偏离运行登记', hintFor('env_spec_invalid'));
+  }
+  const scope = await client.workspace(spec, binding?.contextId);
+  const reference = spec.profiles[parallelIndex];
+  if (reference === undefined) {
     throw new AgilelynxError(
       'env_spec_invalid',
       `workers 数超过 Env Spec 的 profiles 数（需要至少 ${parallelIndex + 1} 个）`,
       hintFor('env_spec_invalid'),
     );
   }
-  const profile = (await client.profiles()).find((p) => p.name === profileName);
+  const profile = (await (scope ?? client).profiles()).find((p) =>
+    typeof reference === 'string' ? p.name === reference : p.id === reference.id);
   if (!profile) {
-    throw new AgilelynxError('profile_not_found', `应用里没有名为「${profileName}」的 Profile`, hintFor('profile_not_found'));
+    const label = typeof reference === 'string' ? reference : reference.id;
+    throw new AgilelynxError('profile_not_found', `应用里没有匹配「${label}」的 Profile`, hintFor('profile_not_found'));
   }
+  const profileName = profile.name;
   if (profile.kernelMajor !== spec.kernelMajor) {
     throw new AgilelynxError(
       'profile_kernel_mismatch',
@@ -281,17 +294,9 @@ async function openAgilelynxSession(
     );
   }
 
-  const body = startBodyFor(spec, opts.headless ?? false);
-
-  const stop = async (): Promise<void> => {
-    try {
-      await client.stop(profile.id);
-    } catch (e) {
-      warn(`停止 Profile「${profileName}」失败：${errMsg(e)}`);
-    }
-  };
-
-  const started = await startProfileReady(client, profile, body, spec, stop);
+  const opened = await startSessionProfile(client, scope, profile, spec, opts.headless ?? false,
+    binding ? { runId: binding.runId, project: binding.project, parallelIndex } : undefined);
+  const { started } = opened;
 
   let browser: Browser | undefined;
   const close = async (): Promise<void> => {
@@ -300,14 +305,16 @@ async function openAgilelynxSession(
     } catch (e) {
       warn(`断开 CDP 连接失败：${errMsg(e)}`);
     }
-    await stop();
+    await opened.stop();
   };
 
   // From here on the profile is running: every failure goes through close().
   try {
     for (const w of started.warnings ?? []) warn(w);
 
-    const baseline = opts.freshStorage ? await fetchBaseline(client, profile.id, absPath, profileName) : undefined;
+    const baseline = opts.freshStorage
+      ? await fetchBaseline(opened.getBaseline, absPath, spec.version === 2 ? profile.id : profileName)
+      : undefined;
 
     const attached = await connectDefaultContext(started.cdpEndpoint, spec.kernelMajor);
     browser = attached.browser;
@@ -328,6 +335,9 @@ async function openAgilelynxSession(
       specPath: absPath,
       profileName,
       profileId: profile.id,
+      ...(opened.profileUsageId !== undefined ? { profileUsageId: opened.profileUsageId } : {}),
+      ...(binding ? { runId: binding.runId } : {}),
+      ...(scope ? { accountContextId: scope.contextId } : {}),
       context,
       browser,
       kernelBuild: started.kernelBuild,
@@ -347,4 +357,36 @@ async function openAgilelynxSession(
     await close();
     throw e;
   }
+}
+
+/** Shared fixture/CLI startup. API3 cleanup can release only the claim created by this start. */
+export async function startSessionProfile(
+  client: AppClient, scope: ScopedClient | undefined, profile: ScopedProfile, spec: ScenarioSpec, headless: boolean,
+  binding?: RunBinding, say = warn,
+) {
+  const body = startBodyFor(spec, headless);
+  const quietly = async (stop: () => Promise<void>): Promise<void> => {
+    try {
+      await stop();
+    } catch (e) {
+      say(`停止 Profile「${profile.name}」失败：${errMsg(e)}`);
+    }
+  };
+  if (scope) {
+    const started = await scope.start(profile.id, body, binding).catch((error: unknown) => {
+      kernelHint(error, spec);
+      throw error;
+    });
+    return {
+      started,
+      profileUsageId: started.profileUsageId,
+      getBaseline: () => scope.getBaseline(profile.id, started),
+      stop: (waitForSync = false) => waitForSync
+        ? scope.stop(profile.id, started, true)
+        : quietly(() => scope.stop(profile.id, started)),
+    };
+  }
+  const stop = () => quietly(() => client.stop(profile.id));
+  const started = await startProfileReady(client, profile, body, spec, stop, { warn: say });
+  return { started, profileUsageId: undefined, getBaseline: () => client.getBaseline(profile.id), stop };
 }

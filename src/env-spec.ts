@@ -19,6 +19,18 @@ export interface EnvSpec {
   extraHttpHeaders?: Record<string, string>;
 }
 
+export interface EnvSpecV2 extends Omit<EnvSpec, 'version' | 'profiles'> {
+  version: 2;
+  workspaceId: string;
+  groupId: string;
+  profiles: { id: string }[];
+}
+
+export type ScenarioSpec = EnvSpec | EnvSpecV2;
+export const isUuid = (value: unknown): value is string =>
+  typeof value === 'string' && value.length === 36 &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+
 export type EnvSpecErrorKind = 'json' | 'rejected' | 'unknown' | 'missing' | 'type' | 'version' | 'range' | 'read';
 
 /** Known keys; must equal the schema's `properties` (checked by tests). */
@@ -182,10 +194,43 @@ export function validateEnvSpec(input: unknown): EnvSpec {
   return o as unknown as EnvSpec;
 }
 
+/** JSON.parse discards duplicate keys. For valid JSON, a string followed by a colon is an object key. */
+function rejectDuplicateKeys(text: string): void {
+  const containers: (Set<string> | null)[] = [];
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}\[\]]/g)) {
+    const token = match[0];
+    if (token === '{') containers.push(new Set());
+    else if (token === '[') containers.push(null);
+    else if (token === '}' || token === ']') containers.pop();
+    else if (token.endsWith(':')) {
+      const key = JSON.parse(token.slice(0, -1)) as string;
+      const keys = containers.at(-1)!;
+      if (keys.has(key)) fail('json', `重复的 Env Spec 键 "${key}"`, key);
+      keys.add(key);
+    }
+  }
+}
+
+function validateTeamSpec(root: Obj, text: string): EnvSpecV2 {
+  rejectDuplicateKeys(text);
+  const { workspaceId, groupId, profiles, ...shared } = root;
+  if (!isUuid(workspaceId)) rangeErr('workspaceId', '须为标准小写 UUID');
+  if (!isUuid(groupId)) rangeErr('groupId', '须为标准小写 UUID');
+  if (!Array.isArray(profiles)) return typeErr('profiles', 'Profile UUID 对象数组');
+  const ids = profiles.map((reference: unknown) => {
+    if (!isObj(reference)) return typeErr('profiles', '{id} 对象');
+    noExtraKeys(reference, 'profiles', ['id']);
+    if (!isUuid(reference.id)) return rangeErr('profiles', '每项须包含标准小写 UUID');
+    return reference.id;
+  });
+  validateEnvSpec({ ...shared, version: 1, profiles: ids });
+  return root as unknown as EnvSpecV2;
+}
+
 export async function loadEnvSpec(
   path: string,
   baseDir: string,
-): Promise<{ spec: EnvSpec; absPath: string; text: string }> {
+): Promise<{ spec: ScenarioSpec; absPath: string; text: string }> {
   const absPath = resolve(baseDir, path);
   let text: string;
   try {
@@ -205,5 +250,12 @@ export async function loadEnvSpec(
     throw new AgilelynxError('env_spec_invalid', `无法读取 Env Spec 文件：${absPath}（${code ?? (e instanceof Error ? e.message : String(e))}）`,
       '检查该文件的读取权限', { details: { kind: 'read' } });
   }
-  return { spec: validateEnvSpec(text), absPath, text };
+  let root: unknown;
+  try {
+    root = JSON.parse(text);
+  } catch (e) {
+    return fail('json', `不是合法 JSON：${(e as Error).message}`);
+  }
+  const spec = isObj(root) && root.version === 2 ? validateTeamSpec(root, text) : validateEnvSpec(root);
+  return { spec, absPath, text };
 }
