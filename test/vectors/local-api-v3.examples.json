@@ -1,0 +1,628 @@
+{
+  "version": "2026-11-28-api3.3",
+  "valid": [
+    {
+      "name": "handshake",
+      "dto": "Status3",
+      "value": {
+        "version": "0.1.0",
+        "apiVersion": 3,
+        "capabilities": [
+          "team-workspaces-v1"
+        ]
+      }
+    },
+    {
+      "name": "signed_in",
+      "dto": "AccountContext",
+      "value": {
+        "accountContextId": "00000000-0000-4000-8000-000000000001",
+        "personalWorkspaceId": "00000000-0000-4000-8000-000000000002",
+        "accountId": "00000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "name": "anonymous",
+      "dto": "AccountContext",
+      "value": {
+        "accountContextId": "00000000-0000-4000-8000-000000000001",
+        "personalWorkspaceId": "00000000-0000-4000-8000-000000000002",
+        "accountId": null
+      }
+    },
+    {
+      "name": "empty_page",
+      "dto": "GroupPage",
+      "value": {
+        "items": [],
+        "nextCursor": null
+      }
+    },
+    {
+      "name": "start_bound_to_worker",
+      "dto": "Start",
+      "value": {
+        "attemptId": "00000000-0000-4000-8000-000000000009",
+        "runId": "00000000-0000-4000-8000-000000000010",
+        "project": "checkout",
+        "parallelIndex": 1,
+        "headless": true
+      }
+    },
+    {
+      "name": "started_actual_usage",
+      "dto": "Started",
+      "value": {
+        "cdpReady": true,
+        "kernelBuild": 5,
+        "chromiumVersion": "152.0.7977.140",
+        "warnings": [],
+        "instanceId": "00000000-0000-4000-8000-000000000007",
+        "claimId": "00000000-0000-4000-8000-000000000008",
+        "profileId": "00000000-0000-4000-8000-000000000006",
+        "stateRevision": "8",
+        "cdpEndpoint": "http://127.0.0.1:51234",
+        "profileUsageId": "00000000-0000-4000-8000-000000000012"
+      }
+    },
+    {
+      "name": "attempt_response_after_lost_http",
+      "dto": "Attempt",
+      "value": {
+        "result": {
+          "cdpReady": true,
+          "kernelBuild": 5,
+          "chromiumVersion": "152.0.7977.140",
+          "warnings": [],
+          "instanceId": "00000000-0000-4000-8000-000000000007",
+          "claimId": "00000000-0000-4000-8000-000000000008",
+          "profileId": "00000000-0000-4000-8000-000000000006",
+          "stateRevision": "8",
+          "cdpEndpoint": "http://127.0.0.1:51234",
+          "profileUsageId": "00000000-0000-4000-8000-000000000012"
+        },
+        "status": "started",
+        "error": null,
+        "operationId": null
+      }
+    },
+    {
+      "name": "stop_new_later_instance_is_unchanged",
+      "dto": "Error",
+      "value": {
+        "error": {
+          "code": "team_instance_changed",
+          "message": "Instance changed"
+        }
+      }
+    },
+    {
+      "name": "last_claim_waits_for_exit",
+      "dto": "Stopping",
+      "value": {
+        "stopped": false,
+        "syncState": "pending",
+        "operationId": "00000000-0000-4000-8000-000000000011"
+      }
+    },
+    {
+      "name": "remaining_claim_retains_instance",
+      "dto": "Stopped",
+      "value": {
+        "stopped": false,
+        "syncState": "retained",
+        "operationId": null
+      }
+    },
+    {
+      "name": "exited_while_upload_pending",
+      "dto": "StopOperation",
+      "value": {
+        "operationId": "00000000-0000-4000-8000-000000000011",
+        "status": "pending",
+        "stopped": true,
+        "syncState": "pending",
+        "error": null
+      }
+    },
+    {
+      "name": "unsupported_keeps_head",
+      "dto": "StopOperation",
+      "value": {
+        "operationId": "00000000-0000-4000-8000-000000000011",
+        "status": "failed",
+        "stopped": true,
+        "syncState": "error",
+        "error": {
+          "code": "team_state_unsupported",
+          "message": "No stable snapshot"
+        }
+      }
+    },
+    {
+      "name": "five_personal_plus_one_team",
+      "dto": "PersonalAccess",
+      "value": {
+        "schemaVersion": 1,
+        "scope": "device_local_library",
+        "generation": 4,
+        "selectionRevision": 2,
+        "state": "authorized",
+        "limit": {
+          "kind": "limited",
+          "value": 5
+        },
+        "used": 5,
+        "reserved": 0,
+        "hiddenUsed": 2,
+        "canCreate": false,
+        "selectedProfileIds": [
+          "00000000-0000-4000-8000-000000000021",
+          "00000000-0000-4000-8000-000000000022",
+          "00000000-0000-4000-8000-000000000023"
+        ],
+        "profiles": [
+          {
+            "id": "00000000-0000-4000-8000-000000000021",
+            "selected": true,
+            "canStart": true,
+            "reason": null,
+            "occupied": false
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000022",
+            "selected": true,
+            "canStart": true,
+            "reason": null,
+            "occupied": false
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000023",
+            "selected": true,
+            "canStart": true,
+            "reason": null,
+            "occupied": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "team_cache_in_own_page",
+      "dto": "TeamProfilePage",
+      "value": {
+        "items": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "name": "Checkout",
+            "kernelMajor": 152,
+            "running": false,
+            "hasBaseline": true,
+            "workspaceId": "00000000-0000-4000-8000-000000000004",
+            "groupId": "00000000-0000-4000-8000-000000000005",
+            "stateRevision": "8",
+            "baselineRevision": "2",
+            "syncState": "ready",
+            "occupiedBy": null
+          }
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "name": "scoped_run",
+      "dto": "TeamRunCreate",
+      "value": {
+        "workers": 2,
+        "playwrightVersion": "1.64.1",
+        "packageVersion": "0.1.0",
+        "scenarioId": null,
+        "scenarioRevision": null,
+        "projects": [
+          {
+            "project": "checkout",
+            "kernelMajor": 152,
+            "envSpec": {
+              "version": 2,
+              "name": "checkout",
+              "kernelMajor": 152,
+              "workspaceId": "00000000-0000-4000-8000-000000000004",
+              "groupId": "00000000-0000-4000-8000-000000000005",
+              "profiles": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000006"
+                }
+              ],
+              "baseUrl": "https://example.test",
+              "viewport": {
+                "width": 1280,
+                "height": 720
+              }
+            },
+            "mode": "agilelynx"
+          }
+        ]
+      }
+    },
+    {
+      "name": "team_signal_decl",
+      "dto": "TeamSignals",
+      "value": {
+        "signals": [
+          {
+            "seq": 7,
+            "durationMs": -1,
+            "parallelIndex": -1,
+            "attachments": [
+              {
+                "attachmentId": "00000000-0000-4000-8000-000000000013",
+                "name": "trace.zip",
+                "mediaType": "application/zip"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "team_signal_ready_after_retry",
+      "dto": "TeamSignalPage",
+      "value": {
+        "items": [
+          {
+            "seq": 7,
+            "durationMs": -1,
+            "parallelIndex": -1,
+            "attachments": [
+              {
+                "attachmentId": "00000000-0000-4000-8000-000000000013",
+                "name": "trace.zip",
+                "mediaType": "application/zip",
+                "signalSeq": 7,
+                "bytes": 42,
+                "manifestSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                "syncState": "ready",
+                "errorCode": null
+              }
+            ]
+          }
+        ],
+        "nextAfterSeq": null
+      }
+    },
+    {
+      "name": "register_after_explicit_approval",
+      "dto": "AttachmentRegister",
+      "value": {
+        "signalSeq": 7,
+        "attachmentId": "00000000-0000-4000-8000-000000000013",
+        "path": "/tmp/synthetic-run/trace.zip",
+        "approvedRootId": "00000000-0000-4000-8000-000000000014"
+      }
+    },
+    {
+      "name": "confirmed_team_to_personal",
+      "dto": "CopyRequest",
+      "value": {
+        "operationId": "00000000-0000-4000-8000-000000000011",
+        "source": {
+          "workspaceId": "00000000-0000-4000-8000-000000000004",
+          "groupId": "00000000-0000-4000-8000-000000000005",
+          "profileId": "00000000-0000-4000-8000-000000000006",
+          "sourceRevision": "8"
+        },
+        "target": {
+          "workspaceId": "00000000-0000-4000-8000-000000000002",
+          "groupId": null
+        },
+        "name": "Independent copy",
+        "exportConfirmationId": "00000000-0000-4000-8000-000000000031"
+      }
+    },
+    {
+      "name": "copy_failed_without_published_id",
+      "dto": "CopyOperation",
+      "value": {
+        "operationId": "00000000-0000-4000-8000-000000000011",
+        "status": "failed",
+        "targetProfileId": null,
+        "expiresAt": 1795881600,
+        "error": {
+          "code": "team_permission_denied",
+          "message": "Denied"
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "not_partial_capability",
+      "dto": "Status3",
+      "value": {
+        "version": "0.1.0",
+        "apiVersion": 3,
+        "capabilities": []
+      }
+    },
+    {
+      "name": "limit_out_of_range",
+      "dto": "PageQuery",
+      "value": {
+        "limit": 101
+      }
+    },
+    {
+      "name": "worker_must_have_run",
+      "dto": "Start",
+      "value": {
+        "attemptId": "00000000-0000-4000-8000-000000000009",
+        "runId": null,
+        "project": "checkout",
+        "parallelIndex": 1,
+        "headless": true
+      }
+    },
+    {
+      "name": "open_rejects_worker",
+      "dto": "Open",
+      "value": {
+        "attemptId": "00000000-0000-4000-8000-000000000009",
+        "runId": "00000000-0000-4000-8000-000000000010",
+        "project": "checkout",
+        "parallelIndex": 1
+      }
+    },
+    {
+      "name": "claim_does_not_leak_lease",
+      "dto": "Started",
+      "value": {
+        "cdpReady": true,
+        "kernelBuild": 5,
+        "chromiumVersion": "152.0.7977.140",
+        "warnings": [],
+        "instanceId": "00000000-0000-4000-8000-000000000007",
+        "claimId": "00000000-0000-4000-8000-000000000008",
+        "profileId": "00000000-0000-4000-8000-000000000006",
+        "stateRevision": "8",
+        "cdpEndpoint": "http://127.0.0.1:51234",
+        "profileUsageId": "00000000-0000-4000-8000-000000000012",
+        "leaseToken": "fixture-value"
+      }
+    },
+    {
+      "name": "stop_accepted_is_not_process_exit",
+      "dto": "Stopping",
+      "value": {
+        "stopped": true,
+        "syncState": "pending",
+        "operationId": "00000000-0000-4000-8000-000000000011"
+      }
+    },
+    {
+      "name": "team_signal_rejects_path",
+      "dto": "TeamSignals",
+      "value": {
+        "signals": [
+          {
+            "seq": 7,
+            "durationMs": -1,
+            "parallelIndex": -1,
+            "attachments": [
+              {
+                "attachmentId": "00000000-0000-4000-8000-000000000013",
+                "name": "trace.zip",
+                "mediaType": "application/zip",
+                "path": "trace.zip"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "path_alone_is_not_approval",
+      "dto": "AttachmentRegister",
+      "value": {
+        "signalSeq": 7,
+        "attachmentId": "00000000-0000-4000-8000-000000000013",
+        "path": "/tmp/synthetic-run/trace.zip"
+      }
+    }
+  ],
+  "behavior": [
+    {
+      "name": "legacy_is_personal",
+      "precondition": "API3 available, UI views team, same account context",
+      "method": "GET",
+      "path": "/api/v1/profiles",
+      "status": 200,
+      "code": null,
+      "expect": {
+        "scope": "initial-personal",
+        "shape": "array"
+      }
+    },
+    {
+      "name": "legacy_locked_after_recognition",
+      "precondition": "Same process claimed legacy library and changed context",
+      "method": "GET",
+      "path": "/api/v1/profiles",
+      "status": 403,
+      "code": "local_scope_changed",
+      "expect": {}
+    },
+    {
+      "name": "legacy_stop_locked_after_switch",
+      "precondition": "Old app token was reread after subject switch",
+      "method": "POST",
+      "path": "/api/v1/profiles/00000000-0000-4000-8000-000000000006/stop",
+      "status": 403,
+      "code": "local_scope_changed",
+      "expect": {
+        "oldInstanceCleanup": "app"
+      }
+    },
+    {
+      "name": "context_mismatch",
+      "precondition": "New valid Bearer, old X-Agilelynx-Context",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profiles",
+      "status": 403,
+      "code": "local_scope_changed",
+      "expect": {}
+    },
+    {
+      "name": "cross_group_hidden",
+      "precondition": "Valid context, profile belongs to inaccessible group",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/status",
+      "status": 404,
+      "code": "team_resource_not_found",
+      "expect": {}
+    },
+    {
+      "name": "viewer_baseline_denied",
+      "precondition": "Viewer sees summary without a permitted claim",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/baseline",
+      "status": 403,
+      "code": "team_permission_denied",
+      "expect": {}
+    },
+    {
+      "name": "restart_bound",
+      "precondition": "Old instance/claim while new instance is live",
+      "method": "POST",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/stop",
+      "status": 409,
+      "code": "team_instance_changed",
+      "expect": {
+        "newInstanceStillRunning": true
+      }
+    },
+    {
+      "name": "idempotent_attempt_changed_body",
+      "precondition": "Same attemptId with different runtime",
+      "method": "POST",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/start",
+      "status": 409,
+      "code": "team_idempotency_conflict",
+      "expect": {}
+    },
+    {
+      "name": "team_never_falls_back",
+      "precondition": "No matching kernel installed for team scope",
+      "method": "POST",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/profiles/00000000-0000-4000-8000-000000000006/start",
+      "status": 409,
+      "code": "kernel_missing",
+      "expect": {
+        "fallback": false
+      }
+    },
+    {
+      "name": "unsupported_snapshot",
+      "precondition": "Cannot prove stable cut, stop returned 202",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/operations/00000000-0000-4000-8000-000000000011",
+      "status": 200,
+      "code": null,
+      "expect": {
+        "operationStatus": "failed",
+        "operationError": "team_state_unsupported",
+        "oldHeadUnchanged": true
+      }
+    },
+    {
+      "name": "copy_fails_closed",
+      "precondition": "Target became unauthorized before commit",
+      "method": "GET",
+      "path": "/api/v1/profile-copy-operations/00000000-0000-4000-8000-000000000011",
+      "status": 200,
+      "code": null,
+      "expect": {
+        "operationStatus": "failed",
+        "visibleTarget": false
+      }
+    },
+    {
+      "name": "outside_root",
+      "precondition": "Absolute path outside approved root with no file approval",
+      "method": "POST",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/runs/00000000-0000-4000-8000-000000000010/attachments/register",
+      "status": 403,
+      "code": "team_permission_denied",
+      "expect": {
+        "fileRead": false
+      }
+    },
+    {
+      "name": "symlink_swap",
+      "precondition": "Approval path changed to symlink before handle checked",
+      "method": "POST",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/runs/00000000-0000-4000-8000-000000000010/attachments/register",
+      "status": 403,
+      "code": "team_permission_denied",
+      "expect": {
+        "snapshot": false
+      }
+    },
+    {
+      "name": "idempotent_attachment",
+      "precondition": "Authorized immutable snapshot registered; origin since replaced",
+      "method": "POST",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/runs/00000000-0000-4000-8000-000000000010/attachments/register",
+      "status": 201,
+      "code": null,
+      "expect": {
+        "originalSha256Unchanged": true,
+        "originalPathNotReadAgain": true
+      }
+    },
+    {
+      "name": "signal_retry_after_ready",
+      "precondition": "Same immutable signal and attachment IDs; attachment later ready",
+      "method": "POST",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/runs/00000000-0000-4000-8000-000000000010/signals",
+      "status": 204,
+      "code": null,
+      "expect": {
+        "metadataUnchanged": true
+      }
+    },
+    {
+      "name": "signal_conflict",
+      "precondition": "Same seq, different immutable signal",
+      "method": "POST",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/runs/00000000-0000-4000-8000-000000000010/signals",
+      "status": 409,
+      "code": "team_signal_conflict",
+      "expect": {}
+    },
+    {
+      "name": "no_local_path_on_download",
+      "precondition": "Authorized group viewer, ready attachment",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000004/groups/00000000-0000-4000-8000-000000000005/runs/00000000-0000-4000-8000-000000000010/attachments/00000000-0000-4000-8000-000000000013",
+      "status": 200,
+      "code": null,
+      "expect": {
+        "binary": true,
+        "absolutePathDisclosed": false
+      }
+    },
+    {
+      "name": "team_cache_excluded",
+      "precondition": "Three visible + two hidden personal, one team cache",
+      "method": "GET",
+      "path": "/api/v1/workspaces/00000000-0000-4000-8000-000000000002/profile-access",
+      "status": 200,
+      "code": null,
+      "expect": {
+        "used": 5,
+        "hiddenUsed": 2,
+        "hiddenIds": [],
+        "teamUsage": 1
+      }
+    }
+  ]
+}

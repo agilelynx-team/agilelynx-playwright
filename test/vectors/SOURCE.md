@@ -18,3 +18,9 @@
 - Contract at vector copy time: app `docs/cross-repo/local-api-shape.md`, revision `2026-11-19-p2.1`, SHA-256 `5848b44ed5f7ca392c6dd0b4ca6cd2bc151509b33e2ec66d6c1c8c9f617d8b4b`. Later contract clarifications are tracked in the package's [execution record](../../docs/cross-repo/2026-11-19-pricing-b-implementation.md); an unchanged fixture does not freeze the contract.
 - Synthetic IDs, CDP port and display messages are normalized by the producer. Compatibility sentinels define no product code. The copy supplies consumer tests, not entitlement policy or proof of real-app acceptance.
 - Update only after reviewing the producer revision and recording its new digest; verify byte equality across repos explicitly. Tests read the local copy and do not require a sibling checkout.
+
+## Team workspaces API3 candidate and Env Spec v2
+
+- Source repo: `agilelynx-app`, commit `3412baf702a0f9df350dbfbc4597a3451ec5942a`.
+- Byte-for-byte test copies of `docs/cross-repo/local-api-v3.examples.json` and `docs/cross-repo/env-spec-v2.examples.json`. Versions, SHA-256 digests and review status are in the [consumer receipt](../../docs/cross-repo/2026-11-28-team-workspaces-implementation.md#api33-消费审阅).
+- These copies exercise synthetic compatibility while the producer resolves the candidate. Sync again against the producer's frozen receipt before wiring API3 or distributing its schema.

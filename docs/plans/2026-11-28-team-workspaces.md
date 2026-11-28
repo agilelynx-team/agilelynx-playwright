@@ -11,7 +11,9 @@
 
 ## P1b · 接收 A0，消费 A2 的 API3
 
-- [ ] 核对 app 权威路由的具体方法及路径、DTO、错误/重试/清理语义、能力开关、v1/v2 schema 与兼容向量及 SHA。登记接收版本，同步生产方分发物和 `test/vectors/SOURCE.md`。
+- [x] 复核 app API3.3 候选的路由、DTO、错误与生命周期、能力、v1/v2 schema、兼容向量及 SHA。读取结果和待澄清差异见[消费审阅](../cross-repo/2026-11-28-team-workspaces-implementation.md#api33-消费审阅)。
+- [x] 将候选向量用于 API2 客户端的合成兼容测试，验证旧 stop 在换 Bearer 后服从业务锁定，v2 场景也不会在 API2 上查询档案或 fallback。
+- [ ] 接收 app 冻结回执，复核差异关闭情况和最终 SHA。按生产方交付同步分发 schema、向量和 `test/vectors/SOURCE.md`。
 - [ ] 为 `src/{client,discovery,session,env-spec,cli,index,errors}.ts` 先补红灯测试。检查 API2 遇 v2、缺团队能力、API3 v1 固定个人、同名不同 UUID、分页、`parallelIndex`、401 继续与拒绝重放、启动响应丢失、旧 claim 释放、团队任何 fallback 禁用，以及只读 doctor。团队意图须在可能触发连接 fallback 之前确定。
 - [ ] 实现、跑定向与完整回归。更新 README 与 schema 导出，检查现有 v1 导出、类型和零运行时依赖。
 
