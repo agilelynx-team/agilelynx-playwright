@@ -80,7 +80,7 @@ P1b 接线覆盖 API2 个人兼容、API3 v1 显式个人与 v2 团队范围、�
 
 ## TW1-CLOSE-20261129
 
-消费冻结来源仍为 app `277b4e0` 的 API3.5 Git blob，摘要及分发副本复核与上表一致。现役范围见 app `72477487dc7d295e9891853c722d9926559d738e` 的同名回执与 `docs/cross-repo/2026-11-29-team-workspaces-e2e.md`。包本轮基线 `d72557fff4a89e6a350aa466cc583967ebe5460e`，运行时代码和包文件无改动。
+消费冻结来源仍为 app `277b4e0` 的 API3.5 Git blob，摘要及分发副本复核与上表一致。固定宿主和现役范围见 app `199228d9bc8208ad6705ac0d911024c3192d0529` 的同名回执与 `docs/cross-repo/2026-11-29-team-workspaces-e2e.md`。包本轮基线 `d72557fff4a89e6a350aa466cc583967ebe5460e`，运行时代码和包文件无改动。
 
 | 证据 | 自动验证结果 |
 | --- | --- |
@@ -93,9 +93,17 @@ P1b 接线覆盖 API2 个人兼容、API3 v1 显式个人与 v2 团队范围、�
 | 打包与常规检查 | `npm pack --json` 36 文件 / 52,140 压缩字节，`agilelynx-playwright-0.1.0.tgz` SHA-256 `965fc3754f10b0a6a3730006f501afd8da24c81a39084c0891fd7f1a03cd35aa`。独立项目离线安装、主入口/reporter/两版 schema 导出及上表真 app 运行通过。构建、254 项单测、50 项假本地 API/CDP 集成、措辞和差异检查通过。 |
 | Windows | 包与 app 都有 `windows-latest` 自动矩阵，包远端最近绿单对应 `5237d4b8`，两仓自托管 runner 列表为空。本批 macOS 没有 Windows 执行入口或 Windows 品牌产物。 |
 
-### 重跑与生产方输入
+审查后首次复验链接的本机 debug 库 SHA-256 为 `103972e4d89a9902ca36633a60836e783193a197212fe3323ecb04485cd4d6f1`。当时观察到 app checkout HEAD 为 `7247748`，该库未绑定确切源码提交，原来源记录保留。
 
-本轮复验链接临时宿主所用 app 库 SHA-256 为 `103972e4d89a9902ca36633a60836e783193a197212fe3323ecb04485cd4d6f1`，来自本机已构建 debug 库的独立快照。观察到的 app checkout HEAD 为 `7247748`，库未绑定到确切源码提交。复验沿用隔离 `MemoryStore`、真实 REST/CDP 和 dev 本地票源。宿主退出 0，监听已关闭。
+### 固定源码复验
+
+从 app `199228d9bc8208ad6705ac0d911024c3192d0529` 的 Git 归档用独立 target 执行 `cargo build --locked --offline --features test-util --bin agilelynx-headless`。宿主二进制 SHA-256 为 `a6433578e6f122f1566e8837aaefc24d433bc48de14841dc2bbfb69296f46a18`。server fixture 从 `8a773d8110656106209e0eabafbabda53efd783e` 的 Git 归档启动，云规范、schema、向量与 TW-1.server.3 冻结摘要一致。两仓构建输入和运行数据均隔离。app `local-api-shape.md` 的该提交快照补充预览路由和 outbox 描述，API3.5 冻结 schema、向量与原接收记录一致。
+
+- **个人 API2**。独立 tarball 与 `2e267e7` 驱动完成两份档案的 CLI 基线保存、两轮两 worker 和故意失败轮。四个阶段各采到两个品牌 M152 浏览器子进程同时运行，实际路径与探针一致。基线外 Cookie 和 localStorage 逐项验证，报告核对 12 条 signals 和 14 个文件（含失败轮两份附加文件），退出码为 `0 / 0 / 1`，reporter 最长约 3.24 ms。使用真实 REST/CDP、隔离 `MemoryStore` 和 dev 本地签票。
+- **个人 scoped 局部预览**。握手保持 API2 且无团队 capability，常规包客户端仍选 API2。另通过 tarball 的 scoped 客户端和直连 HTTP 测试真实 CDP、claim 分离与释放、attempt 重放/冲突/取消、基线读写与错误 query/无效 claim、停止 operation 和旧实例拒绝。固定 app 生产方的 E09 另以实际回环账号登录和切号复验旧 context 拒绝。完整 API3 个人握手与团队实际启停、usage、附件仍待交付。
+- 宿主进程退出 0，app 和 server 监听关闭，隔离运行目录移除。正式票、系统钥匙串、原生 GUI、N−1 和 Windows 继续待验。
+
+### 重跑与生产方输入
 
 [验收驱动](../../test/real-app/verify.mjs)接受运行中的真实 app 发现目录、真实品牌内核二进制和两份专用档案。个人报告从 app SQLite 只读核对，需要标准 Python 3。安装包验收可将同一 `test/real-app` 目录放入独立消费者并运行同一条命令。浏览器验收要求调用方提供自己启动的隔离 app PID 和进程见证工具。macOS 工具仅核对 CDP 给出的两个隔离宿主子进程。其他平台的等价工具接收宿主和两个浏览器 PID，确认两者同时存活且归属该宿主，再以 NUL 分隔依次返回 PID、真实可执行路径、PID、真实可执行路径及终止符。
 
@@ -113,6 +121,6 @@ node test/real-app/verify.mjs --mode api2 \
 
 `--mode personal-api3` 使用个人档案名，`--mode team` 另需 `--workspace`、`--group` 与两份档案 UUID。团队附件由 app 在本地批准专用 `--output-root`，驱动将 reports 和 signals 的 usage ID 分别与 worker 实际收到的 start usage ID 对照，再核对附件就绪和下载字节。隔离故障控制方可用 `--fault-control-dir` 和 `--expect-code` 复验。驱动固定原客户端后写入 `ready.json`，生产方执行动作并将同一 nonce 写到 `applied`，驱动对原上下文执行 `--fault-operation list|start`。控制目录只持测试同步标记。
 
-API3 最小失败为实际 `GET /api/v1/status` 200、`apiVersion:2`，同一默认门禁实例 `GET /api/v1/context` 503 `team_disabled`，驱动在 API3 探测阶段直接退出 1。下一阶段由 app 提供冻结引用和隔离发现入口，公告正确握手，并交 scoped `GET .../profiles`、`POST .../profiles/{id}/{start,stop}`、`GET/DELETE .../profiles/{id}/attempts/{attemptId}`、`GET/PUT .../profiles/{id}/baseline` 与 `GET .../operations/{operationId}`。team 另需同组实际 start usage、`GET .../runs/{id}/signals`、附件 register/download 和可自动触发回环断线、撤权、切号的 fixture 控制。App 的真实报告、同步、官方内核与系统权限证据按 J1 单独补齐。
+历史默认门禁实例的 `GET /api/v1/context` 返回 503 `team_disabled`。固定隔离宿主已交个人 scoped 局部入口，握手继续为 `apiVersion:2`。完整验收待 app 公告 API3 握手并交团队同组实际 start usage、`GET .../runs/{id}/signals`、附件 register/download 和可自动触发真实团队回环断线、撤权、切号的控制入口。App 的真实报告、同步、官方内核与系统权限证据按 J1 单独补齐。
 
 工程继续自动执行已具备入口的双 worker、基线、退出码、signals 和附件。外部输入为第二个同品牌大版本 N−1、Windows 可执行测试环境与对应品牌产物，以及真桌面 GUI/系统权限窗口。只有原生 GUI 体验和实际系统批准需要现场人手；普通命令和断言由工程运行。
