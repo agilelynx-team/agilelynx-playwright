@@ -86,17 +86,24 @@ P1b 接线覆盖 API2 个人兼容、API3 v1 显式个人与 v2 团队范围、�
 | --- | --- |
 | 本机发现和品牌内核 | 默认发现文件存在，握手无响应。登记库只读查到 M152 dev build 0 / `152.0.7977.140`，两份旧档案和可执行文件存在。实际内核探针退出 0，`brand=agilelynx`、`issuer-tier=dev`、票代次 0，major/build 一致。使用新隔离档案，默认库只读。 |
 | 真 app 服务与内核 | macOS 27.2.1 arm64，Node 22.16.0 / Playwright 1.64.1。既有 headless 在独立库创建档案返回平台安全存储 `User interaction is not allowed`。复用 app 已构建的 `agilelynx_lib`（SHA-256 `2a32d823c4f582abf6389462d57b50ec9762d780833fa0f7fb15a98b916e2b3c`）、`build_services`、`api::serve`、测试 `MemoryStore` 及 app 现有 debug 本地票源。真实 REST 返回 API2，实际启动上述品牌内核。macOS 钥匙串、桌面 GUI 和正式票源另验。 |
-| 真 app 个人两 worker | 源码消费一轮、独立 tarball 消费一轮均通过。tarball 以 `baseline save --no-wait` 分别为两份档案保存合成 Cookie 与 localStorage，两次 `workers=2` 的每个槽位各跑两项测试并验证改写后恢复。每次从真实 app SQLite 只读核对 1 条 run、4 条 signals、正确档案/构建以及实际附件路径和文件内容。报告通过轮退出 0，故意失败轮退出 1 且 app 保存 failed，三个 reporter 收尾均低于 4 ms。 |
+| 真 app 个人两 worker | 原源码和独立 tarball 消费证据保留握手、CDP、两槽用例数、基线键恢复、报告存在和退出码。补强驱动在同一独立 tarball 上复验两份专用档案的 CLI 基线，两轮各两 worker、每槽各两项。每项写入并读回额外 Cookie 和 localStorage，后一项核实前项键已清除，同时核对基线恢复。通过、通过、故意失败的 Playwright 退出码依次为 0、0、1，直接计时 reporter 收尾约 2.80、2.96、3.04 ms。 |
+| 物理内核和同轮相交 | seed、两轮通过和故意失败共四个阶段均采到两个不同的 CDP browser PID，同属自有隔离宿主并在同一次系统子进程采样中存活。两个实际可执行路径均匹配品牌探针，文件 SHA-256 为 `20382e34dd1c3dd40235e803c0543c61360172b68d5eb117836e11e3424ed7d8`。 |
+| 报告逐项核对 | worker 记录与 Playwright JSON 对齐后，对 SQLite 逐项核对三条 run 的结果/计数、12 条 signals 的测试 ID/槽位/档案/状态与 12 个独立合成附件。故意失败轮另核对截图及错误上下文两个文件。定向测试覆盖同槽位全通过复用附件、重复、漏报、跨轮、错状态、错关联和报告内自洽但与 worker 实际 start usage 不同等反例。团队 usage 比对驱动只完成定向测试，真 app 团队链仍待生产方。 |
 | 故障 | 第二次通过轮对两个真实浏览器 context 执行 CDP 离线和恢复，合成站点请求按预期失败并恢复。受控关停独立 app 监听后，原客户端读取返回 `app_not_running`。监听已退出。这些证据不关闭 Task 10 的 issuer 断网与 TTL，也不关闭团队租约、撤权和切号相交。 |
 | 打包与常规检查 | `npm pack --json` 36 文件 / 52,140 压缩字节，`agilelynx-playwright-0.1.0.tgz` SHA-256 `965fc3754f10b0a6a3730006f501afd8da24c81a39084c0891fd7f1a03cd35aa`。独立项目离线安装、主入口/reporter/两版 schema 导出及上表真 app 运行通过。构建、254 项单测、50 项假本地 API/CDP 集成、措辞和差异检查通过。 |
 | Windows | 包与 app 都有 `windows-latest` 自动矩阵，包远端最近绿单对应 `5237d4b8`，两仓自托管 runner 列表为空。本批 macOS 没有 Windows 执行入口或 Windows 品牌产物。 |
 
 ### 重跑与生产方输入
 
-[验收驱动](../../test/real-app/verify.mjs)接受运行中的真实 app 发现目录、真实品牌内核二进制和两份专用档案。个人报告从 app SQLite 只读核对，需要标准 Python 3。安装包验收可将同一 `test/real-app` 目录放入独立消费者并运行同一条命令。
+本轮复验链接临时宿主所用 app 库 SHA-256 为 `103972e4d89a9902ca36633a60836e783193a197212fe3323ecb04485cd4d6f1`，来自本机已构建 debug 库的独立快照。观察到的 app checkout HEAD 为 `7247748`，库未绑定到确切源码提交。复验沿用隔离 `MemoryStore`、真实 REST/CDP 和 dev 本地票源。宿主退出 0，监听已关闭。
+
+[验收驱动](../../test/real-app/verify.mjs)接受运行中的真实 app 发现目录、真实品牌内核二进制和两份专用档案。个人报告从 app SQLite 只读核对，需要标准 Python 3。安装包验收可将同一 `test/real-app` 目录放入独立消费者并运行同一条命令。浏览器验收要求调用方提供自己启动的隔离 app PID 和进程见证工具。macOS 工具仅核对 CDP 给出的两个隔离宿主子进程。其他平台的等价工具接收宿主和两个浏览器 PID，确认两者同时存活且归属该宿主，再以 NUL 分隔依次返回 PID、真实可执行路径、PID、真实可执行路径及终止符。
 
 ```sh
+cc -Wall -Wextra -Werror test/real-app/macos-process-witness.c -o "$AGILELYNX_J1_WITNESS"
+node --test test/real-app/evidence.test.mjs
 node test/real-app/verify.mjs --mode api2 \
+  --host-pid "$AGILELYNX_J1_HOST_PID" --process-witness "$AGILELYNX_J1_WITNESS" \
   --app-data-dir "$AGILELYNX_J1_APP_DATA" --kernel "$AGILELYNX_J1_KERNEL" \
   --major 152 --build 0 --chromium 152.0.7977.140 \
   --profile tw1-close-a --profile tw1-close-b --cli-baseline
@@ -104,7 +111,7 @@ node test/real-app/verify.mjs --mode api2 \
 
 `--probe` 只做握手、品牌内核探针及只读档案检查，API3 还核对 `GET /context` 和 scoped 档案列表。结果仅给空闲档案数和已有基线数。用 app 公开 `test-util` 的 `MemoryStore` 再次启动临时真实后端验证，API2 检出两份空闲 M152 档案且无基线，API3 在握手处按预期拒绝。测试宿主和数据已移除，包构建无需 app。
 
-`--mode personal-api3` 使用个人档案名，`--mode team` 另需 `--workspace`、`--group` 与两份档案 UUID。团队附件由 app 在本地批准专用 `--output-root`，驱动核对 signals 中的实际 usage、附件就绪和下载字节。隔离故障控制方可用 `--fault-control-dir` 和 `--expect-code` 复验。驱动固定原客户端后写入 `ready.json`，生产方执行动作并将同一 nonce 写到 `applied`，驱动对原上下文执行 `--fault-operation list|start`。控制目录只持测试同步标记。
+`--mode personal-api3` 使用个人档案名，`--mode team` 另需 `--workspace`、`--group` 与两份档案 UUID。团队附件由 app 在本地批准专用 `--output-root`，驱动将 reports 和 signals 的 usage ID 分别与 worker 实际收到的 start usage ID 对照，再核对附件就绪和下载字节。隔离故障控制方可用 `--fault-control-dir` 和 `--expect-code` 复验。驱动固定原客户端后写入 `ready.json`，生产方执行动作并将同一 nonce 写到 `applied`，驱动对原上下文执行 `--fault-operation list|start`。控制目录只持测试同步标记。
 
 API3 最小失败为实际 `GET /api/v1/status` 200、`apiVersion:2`，同一默认门禁实例 `GET /api/v1/context` 503 `team_disabled`，驱动在 API3 探测阶段直接退出 1。下一阶段由 app 提供冻结引用和隔离发现入口，公告正确握手，并交 scoped `GET .../profiles`、`POST .../profiles/{id}/{start,stop}`、`GET/DELETE .../profiles/{id}/attempts/{attemptId}`、`GET/PUT .../profiles/{id}/baseline` 与 `GET .../operations/{operationId}`。team 另需同组实际 start usage、`GET .../runs/{id}/signals`、附件 register/download 和可自动触发回环断线、撤权、切号的 fixture 控制。App 的真实报告、同步、官方内核与系统权限证据按 J1 单独补齐。
 

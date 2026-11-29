@@ -65,4 +65,4 @@ app 的 headless 只读检查后已停，旧发现端口不可用。现场输入
 
 ## 2026-11-29 · 真应用单版本后继证据
 
-后继包候选已本地 pack，并在独立消费者对真实 app API2 / 品牌 M152 dev 完成两份隔离档案的 CLI 基线保存、两次 `workers=2`、`freshStorage`、真实 app 持久化报告和失败退出码。环境、产物摘要与可重跑入口统一维护在[本批回执](2026-11-28-team-workspaces-implementation.md#tw1-close-20261129)。上文 11-17 tarball 仍为历史产物。Task 10 的 N−1、两次报告原生 GUI、系统钥匙串/正式环境及 issuer TTL 断网待验，app 自有示例的正式验收仍由 app 记录。包侧普通测试已自动执行。
+后继包候选已本地 pack 并以独立消费者复验真实 app API2 / 品牌 M152 dev。复验覆盖两份隔离档案的 CLI 基线、两轮两 worker 浏览器实际相交和可执行路径、基线外状态清理、逐项持久化报告与附件，以及故意失败退出码。环境、产物摘要与可重跑入口统一维护在[本批回执](2026-11-28-team-workspaces-implementation.md#tw1-close-20261129)。上文 11-17 tarball 仍为历史产物。Task 10 的 N−1、两次报告原生 GUI、系统钥匙串/正式环境及 issuer TTL 断网待验，app 自有示例的正式验收仍由 app 记录。包侧普通测试已自动执行。

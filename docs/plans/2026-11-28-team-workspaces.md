@@ -31,5 +31,5 @@
 ### TW1-CLOSE-20261129 · 真实应用驱动
 
 - [x] 只读核对发现入口、品牌探针、内核登记及 Windows 自动化能力。
-- [x] 包仓驱动经真实 REST/CDP 校验握手和内核，完成个人单版本的两 worker、CLI 合成基线、连续两次恢复、报告及附件路径。输入与证据见[阶段回执](../cross-repo/2026-11-28-team-workspaces-implementation.md#tw1-close-20261129)。
+- [x] 包仓驱动经真实 REST/CDP 和隔离宿主复验个人单版本，两 worker 内核相交、CLI 合成基线、连续两次恢复及额外状态清除、逐项报告和附件。输入与证据见[阶段回执](../cross-repo/2026-11-28-team-workspaces-implementation.md#tw1-close-20261129)。
 - [ ] 消费 app 的 API3 启动、报告和故障阶段交付，复验个人 API3 和 team，补 N−1 与 Windows 自动验收。原生 GUI 和系统批准独立验收。
