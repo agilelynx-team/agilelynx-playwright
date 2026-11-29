@@ -11,7 +11,7 @@ import { AppClient } from '@agilelynx/playwright';
 import { uuid } from '../evidence.mjs';
 import { assertDownloadedBytes, eventually, expectStatus, fixtureBytes, localWire, negativeName, note, partSize, positiveName, sha256 } from './wire.mjs';
 
-const [dataDir, hostPid, kernelPath, witness] = process.argv.slice(2);
+const [dataDir, hostPid, kernelPath, witness, supervisor] = process.argv.slice(2);
 const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const config = fileURLToPath(new URL('./acceptance.config.ts', import.meta.url));
 const exec = promisify(execFile);
@@ -178,7 +178,7 @@ async function main() {
   });
   try {
     await new Promise((done, fail) => site.once('error', fail).listen(0, '127.0.0.1', done));
-    const input = { data, hostPid, kernel, witness, scratch, approved, scope, profile, project, label, context, spec,
+    const input = { data, hostPid, kernel, witness, supervisor, scratch, approved, scope, profile, project, label, context, spec,
       workspaceId: team.id, groupId: group.id, origin: `http://127.0.0.1:${site.address().port}`,
       specFile: join(scratch, 'env.json'), runFile: join(scratch, 'run.json'), jsonFile: join(scratch, 'report.json'),
       workerFile: join(scratch, 'worker.json'), reporterFile: join(scratch, 'reporter.json') };

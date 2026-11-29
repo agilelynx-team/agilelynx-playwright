@@ -82,7 +82,9 @@ async function runApp(options, origin, consumerLog, cloudLog, signal) {
       return Number.isInteger(value) && value > 0 && value <= 65535 ? value : null;
     }, 15000, 'fixture app did not publish its port', signal);
     signal.throwIfAborted();
-    const consumer = start(process.execPath, [verifier, data, String(app.child.pid), options.kernel, options.witness], {
+    const args = [verifier, data, String(app.child.pid), options.kernel, options.witness];
+    if (options.supervised) args.push(options['app-bin']);
+    const consumer = start(process.execPath, args, {
       env, signal, stdio: ['ignore', consumerLog.fd, consumerLog.fd],
     });
     const result = await consumer.exited;
@@ -142,9 +144,13 @@ async function runFixture(options, consumerLog, cloudLog, signal) {
 
 async function main() {
   const required = ['app-bin', 'server-dir', 'kernel', 'witness', 'log-dir'];
-  const { values } = parseArgs({ options: Object.fromEntries(required.map((name) => [name, { type: 'string' }])) });
+  const { values } = parseArgs({ options: {
+    ...Object.fromEntries(required.map((name) => [name, { type: 'string' }])),
+    supervised: { type: 'boolean', default: false },
+  } });
   assert(required.every((name) => values[name]), `required options: ${required.map((name) => '--' + name).join(' ')}`);
-  const options = Object.fromEntries(required.map((name) => [name, resolve(values[name])]));
+  const options = { ...Object.fromEntries(required.map((name) => [name, resolve(values[name])])),
+    supervised: values.supervised };
   await mkdir(options['log-dir'], { recursive: true, mode: 0o700 });
   const consumerLog = await open(join(options['log-dir'], 'consumer.log'), 'wx', 0o600);
   let cloudFile;

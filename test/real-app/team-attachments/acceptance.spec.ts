@@ -33,7 +33,8 @@ test(input.label, async ({}, info) => {
       const processes = processInfo.filter((process) => process.type === 'browser');
       assert.equal(processes.length, 1, 'expected one browser process');
       pid = processes[0]!.id;
-      const peer = await exec(input.witness, [String(input.hostPid), String(pid)], { timeout: 3000 });
+      const args = input.supervisor ? ['--supervisor', input.supervisor] : [];
+      const peer = await exec(input.witness, [...args, String(input.hostPid), String(pid)], { timeout: 3000 });
       assert(peer.stdout === `${pid}\0${input.kernel}\0`, 'owned browser executable differs from the probe');
     } finally { await cdp.detach(); }
     const page = await browser.contexts()[0]!.newPage();
