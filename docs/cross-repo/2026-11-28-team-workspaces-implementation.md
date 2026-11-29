@@ -150,9 +150,11 @@ supervisor 自身 SIGKILL、完整团队 J1/API3、macOS/Windows 双平台、N�
 
 只暂停目标 app，guardian 和独立团队宿主继续运行。目标无续约，独立实例完成 4 次续约并保持 CDP 可用。目标 CDP 在首次租约请求后 293.486 秒拒连，浏览器已回收，比原云到期点早 6.646 秒，符合 guardian 的提前停止预算与云到期后最多 5 秒的边界。原云截止未移动，暂停期间未发生 release。
 
-恢复同一目标宿主后，旧 release 返回 409 `team_lease_lost`，HTTP 用时 32 ms。旧 claim 和同 attempt replay 均返回 409，旧 run 保留唯一使用记录。后继获得更高 fence、不同 instance 与 claim，独立实例继续存活。另行对两个在线实例正常停止，本地 CDP 拒连在 124/63 ms 内，云 release 均为 204，HTTP 用时 15/17 ms，观察到停止后的操作完成用时 63/128 ms，均在单独的 2 秒预算内。
+恢复同一目标宿主后，旧 release 返回 409 `team_lease_lost`，Worker 处理耗时 32 ms。旧 claim 和同 attempt replay 均返回 409，旧 run 保留唯一使用记录。后继获得更高 fence、不同 instance 与 claim，独立实例继续存活。两个在线实例正常停止时，从 stop 请求到观察到 operation 完成分别约 187/191 ms，支持本轮收尾在 2 秒以内。两次 release 均返回 204，Worker 处理耗时 15/17 ms。
 
-隔离团队运行目录内的合成标记在 guardian 停止后及云到期时均保留。app 恢复并处理旧租约后，标记已被移除，检查发生在测试夹具清理前。完整团队数据的原目录保留仍待产品路径验证。两 host 退出 0，监听与合成数据已清理。此结果仅覆盖 guardian 正常运行的真实 TTL 独立子项，supervisor 自身强退、完整 A2/J1/API3、原生平台和正式票继续开放。
+原日志的 `expiredReleaseHttpMs` 和 `releaseHttpMs` 记录驱动从 `harness.worker.fetch` 入口到返回的耗时，含响应副本处理，只反映 Worker 处理区间。stop 到 operation 完成的耗时由同条时间线上的 `localStopMs` 与 `observedPostStopOperationMs` 相加。
+
+隔离团队运行目录内的合成标记在 guardian 停止后及云到期时均保留。app 恢复并处理旧租约后，标记已被移除，检查发生在测试夹具清理前。完整团队数据的原目录保留仍待产品路径验证。两 host 退出 0，监听与合成数据已清理。独立复核接受真实 300 秒、4 次独立续租及旧 fence 拒绝证据，无 Critical 或 Important。本次固定证据只覆盖 MemoryStore 下 guardian 正常运行的真实 TTL 子项。系统 Keychain、supervisor 自身死亡、完整 A2/J1/API3、原生平台和正式票继续开放。
 
 ### 重跑与生产方输入
 
