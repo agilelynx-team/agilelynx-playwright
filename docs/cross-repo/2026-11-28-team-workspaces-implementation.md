@@ -128,7 +128,9 @@ node test/real-app/team-attachments/run-fixture.mjs \
   --log-dir "$AGILELYNX_J1_LOG_DIR"
 ```
 
-本轮保留并发 start FAIL、完整团队 J1/API3 门禁及生产方 blob 身份对账、expiry CAS/二次 GC、GUI 下载缺口。
+独立复核关闭 `307afad` 的两项 Important，无新增 Critical 或 Important。复核方独立运行 3 项定向断言通过，协调核对 manifest 全部输入与证据摘要。真实两片正例和分离的云计数获接受。额外上传负控仅在编排器本地将计数从 1 调整为 2，消费者退出 0、完整验收退出 1，实际未创建额外 R2 对象。早期 403 和负控前置失败保留为失败记录。
+
+本轮维持 API2 握手且无团队 capability。并发 start 仍为 FAIL，待 app 交付共享 session 锁修复 SHA 后复验。完整团队 J1、Windows、N−1、原生 GUI 与生产方 blob 身份对账、expiry CAS/二次 GC、GUI 下载缺口继续开放。
 
 ### 重跑与生产方输入
 
