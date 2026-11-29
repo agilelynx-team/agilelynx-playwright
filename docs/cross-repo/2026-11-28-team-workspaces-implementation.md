@@ -102,7 +102,9 @@ node test/real-app/verify.mjs --mode api2 \
   --profile tw1-close-a --profile tw1-close-b --cli-baseline
 ```
 
-`--probe` 只验证握手和内核。`--mode personal-api3` 使用个人档案名，`--mode team` 另需 `--workspace`、`--group` 与两份档案 UUID。团队附件由 app 在本地批准专用 `--output-root`，驱动核对 signals 中的实际 usage、附件就绪和下载字节。隔离故障控制方可用 `--fault-control-dir` 和 `--expect-code` 复验：驱动固定原客户端后写入 `ready.json`，生产方执行动作并将同一 nonce 写到 `applied`，驱动对原上下文执行 `--fault-operation list|start`。控制目录只持测试同步标记。
+`--probe` 只做握手、品牌内核探针及只读档案检查，API3 还核对 `GET /context` 和 scoped 档案列表。结果仅给空闲档案数和已有基线数。用 app 公开 `test-util` 的 `MemoryStore` 再次启动临时真实后端验证，API2 检出两份空闲 M152 档案且无基线，API3 在握手处按预期拒绝。测试宿主和数据已移除，包构建无需 app。
+
+`--mode personal-api3` 使用个人档案名，`--mode team` 另需 `--workspace`、`--group` 与两份档案 UUID。团队附件由 app 在本地批准专用 `--output-root`，驱动核对 signals 中的实际 usage、附件就绪和下载字节。隔离故障控制方可用 `--fault-control-dir` 和 `--expect-code` 复验。驱动固定原客户端后写入 `ready.json`，生产方执行动作并将同一 nonce 写到 `applied`，驱动对原上下文执行 `--fault-operation list|start`。控制目录只持测试同步标记。
 
 API3 最小失败为实际 `GET /api/v1/status` 200、`apiVersion:2`，同一默认门禁实例 `GET /api/v1/context` 503 `team_disabled`，驱动在 API3 探测阶段直接退出 1。下一阶段由 app 提供冻结引用和隔离发现入口，公告正确握手，并交 scoped `GET .../profiles`、`POST .../profiles/{id}/{start,stop}`、`GET/DELETE .../profiles/{id}/attempts/{attemptId}`、`GET/PUT .../profiles/{id}/baseline` 与 `GET .../operations/{operationId}`。team 另需同组实际 start usage、`GET .../runs/{id}/signals`、附件 register/download 和可自动触发回环断线、撤权、切号的 fixture 控制。App 的真实报告、同步、官方内核与系统权限证据按 J1 单独补齐。
 

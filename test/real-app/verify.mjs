@@ -81,6 +81,36 @@ async function preflight(input) {
   return { client, discovery };
 }
 
+async function selectedProfiles(input, client) {
+  const path = input.mode === 'api2' ? '/api/v1/profiles'
+    : input.mode === 'team' ? '/api/v1/workspaces/{workspaceId}/groups/{groupId}/profiles'
+    : '/api/v1/workspaces/{workspaceId}/profiles';
+  let available;
+  try {
+    available = await client.profiles();
+  } catch (error) {
+    throw new Error(`GET ${path} failed: ${error.code ?? 'transport'}: ${error.message}`, { cause: error });
+  }
+  return input.profiles.map((reference, slot) => {
+    const profile = available.find((item) => (input.mode === 'team' ? item.id : item.name) === reference);
+    assert(profile?.kernelMajor === input.major && !profile.running,
+      `GET ${path}: worker slot ${slot} requires a dedicated, idle Profile of M${input.major}`);
+    return profile;
+  });
+}
+
+async function probeProfiles(input, client) {
+  let scope;
+  try {
+    scope = await client.workspace(envSpec(input, 'j1-probe', undefined));
+  } catch (error) {
+    throw new Error(`GET /api/v1/context failed: ${error.code ?? 'transport'}: ${error.message}`, { cause: error });
+  }
+  const profiles = await selectedProfiles(input, scope ?? client);
+  console.log(JSON.stringify({ check: 'profile-readiness', mode: input.mode, expectedMajor: input.major,
+    idleProfiles: profiles.length, existingBaselines: profiles.filter((profile) => profile.hasBaseline).length }));
+}
+
 async function runChild(input, root, spec, phase, profiles) {
   const envFile = join(root, `${phase}.env.json`);
   const reportFile = join(root, `${phase}.report.json`);
@@ -254,7 +284,7 @@ async function checkControlledFault(input, spec, client) {
 async function main() {
   const input = argumentsFor(process.argv.slice(2));
   const { client, discovery } = await preflight(input);
-  if (input.probe) return;
+  if (input.probe) return probeProfiles(input, client);
   if (input['fault-control-dir']) {
     await checkControlledFault(input, envSpec(input, 'j1-controlled-fault', undefined), client);
     return;
@@ -287,14 +317,7 @@ async function main() {
       return;
     }
     const scope = await client.workspace(seedSpec);
-    const selected = async () => {
-      const available = await (scope ?? client).profiles();
-      return input.profiles.map((value) => {
-        const profile = available.find((item) => (input.mode === 'team' ? item.id : item.name) === value);
-        assert(profile?.kernelMajor === input.major && !profile.running, 'dedicated, idle Profile of expected major is required');
-        return profile;
-      });
-    };
+    const selected = () => selectedProfiles(input, scope ?? client);
     const profiles = await selected();
     await runChild(input, root, seedSpec, 'seed', profiles);
     const stopped = await selected();
