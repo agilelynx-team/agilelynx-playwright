@@ -138,7 +138,11 @@ node test/real-app/team-attachments/run-fixture.mjs \
 
 同一 raw scoped 局部环境连续运行两轮通过和一轮故意失败。每轮以两个已连接的回环 TCP 连接成对发送 start，物理 CDP 就绪后成对重放同一 run 的原 attempt。六组均为 200/200，发送窗口在任一响应头到达前有交集。start 重叠约 721–914 ms，replay 约 58–75 ms。整个复验的 context、`generation` 和 `auth_generation` 一致。每轮见证器确认两个品牌浏览器同时存活，逐级匹配宿主、固定 app 二进制启动的独立 session supervisor、对应浏览器 PID 和内核路径。重放保持原 instance、claim、usage 和 CDP；每轮只有两条实际 usage，失败错槽 start 没有 usage。三轮 Playwright 退出 `0 / 0 / 1`，核对 12 条 signals 和 13 项附件声明。
 
-正常释放 claim、最终退出和旧 claim 隔离通过，空档案停止仍返回 `team_state_unsupported`。同候选的固定生产方 E17 验证撤权关闭目标 CDP，另一实例继续运行并续约。单 worker 附件另用 `--supervised` 复验，真实 R2 计数为 `1/2/1/2`，两个审批负例仍为 403，未出现意外的 `local_scope_changed`。本轮没有强杀浏览器 supervisor，监听和合成运行数据已清理。原并发 FAIL 保留为历史，候选消费者复验通过。完整团队 J1/API3、Windows、N−1、原生 GUI 和 supervisor 自身强退缺口继续开放。
+正常释放 claim、最终退出和旧 claim 隔离通过，空档案停止仍返回 `team_state_unsupported`。同候选的固定生产方 E17 验证撤权关闭目标 CDP，另一实例继续运行并续约。单 worker 附件另用 `--supervised` 复验，真实 R2 计数为 `1/2/1/2`，两个审批负例仍为 403，未出现意外的 `local_scope_changed`。本轮没有强杀浏览器 supervisor，监听和合成运行数据已清理。原 app `f5278b7c` 并发 FAIL 保留为历史。
+
+包侧 `97614ab` 独立复核关闭，无新增 Critical 或 Important。复核确认固定见证器源码及六份实际驱动副本，协调核对两份 Git 归档来源和全部输入与证据摘要。三轮真正并发的 start/replay、双品牌浏览器与 usage/report、E17 撤权隔离和单 worker 云附件 `1/2/1/2` 均获接受。短时共享 session 锁竞争修复已用固定 `1f78fdfa` 和 MemoryStore 消费验证。app 审查另发现已开始的阻塞 SecretStore 读取在 5 秒取消后仍可能持锁，由 app 继续修复，本次证据范围限于 MemoryStore。
+
+supervisor 自身 SIGKILL、完整团队 J1/API3、macOS/Windows 双平台、N−1 和原生 GUI 继续开放。后续复验等待安全 supervisor 与完整状态的固定候选。
 
 ### 重跑与生产方输入
 
