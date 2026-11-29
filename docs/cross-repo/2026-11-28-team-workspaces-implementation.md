@@ -115,14 +115,17 @@ app `f5278b7c98139c52f3d55aaf7480167b6eacbf1a` 和 server `be6058ed200b85ec910df
 
 app 固定源码 `498d6d890455737c4ebc9c6a171d6b7f314a57f2`，server `be6058ed200b85ec910df7d820bf5c8ba16241da`。两端使用独立 Git 归档、依赖及构建目录。包使用原独立 tarball，实际执行其 reporter 上报、审批匹配、登记和收尾。正常协商保留真实 API2，仍拒绝团队 v2。局部验证驱动在测试进程内将原 writer 经真实 scoped REST 取得的 run 和唯一审批根交给 reporter，包运行代码及握手未改。
 
-macOS arm64、品牌 M152 build 0，单 worker 经 CDP 实测，实际 app 子进程路径与探针一致。报告验证 1 条真实 usage、1 条 signal、2 项独立附件声明。批准的文件由 app 经真实回环 Worker 写入隔离私有 R2，共两片、4,194,561 字节。app SQLite 确认为 `sent`，app REST 下载与原始字节、文件及分片清单 SHA-256 一致。Worker 请求计数为 1 次上传初始化、2 次分片写入、1 次完成和 2 次经 app 的分片读取。错 run 审批与正确 run 的根外路径均返回 403，未批准附件保持 pending、未传输且下载返回 409。Playwright 退出 0，实际 reporter 收尾约 172 ms。app、浏览器 CDP 和 server 监听已关闭，隔离运行数据已清理。
+macOS arm64、品牌 M152 build 0，单 worker 经 CDP 实测，实际 app 子进程路径与探针一致。报告验证 1 条真实 usage、1 条 signal、2 项独立附件声明。批准的文件由 app 经真实回环 Worker 写入隔离私有 R2，共两片、4,194,561 字节。app SQLite 确认为 `sent`，app REST 下载与原始字节、文件及分片清单 SHA-256 一致。Worker 请求计数为 1 次上传初始化、2 次分片写入、1 次完成和 2 次经 app 的分片读取。错 run 审批与正确 run 的根外路径均返回 403，未批准附件保持 pending、未传输且下载返回 409。Playwright 退出 0，审查后复验的 reporter 收尾约 186 ms。app、浏览器 CDP 和 server 监听已关闭，隔离运行数据已清理。
 
-在固定 app 的同名回执「消费方本地启动」基础上使用 `--fixture-attachments 1`。本轮只使用一份空团队档案 `TW1 worker A`。将 [验收驱动](../../test/real-app/team-attachments/verify.mjs) 所在目录及其父目录中的 `evidence.mjs` 放入独立 tarball 消费者的同一相对位置，见证工具编译沿用下节。
+复验使用两个独立分片内容。将首片前缀误作尾片的红测曾通过旧数据的逐字节比较，修正后同一变异被拒绝。完整验收由 [隔离编排器](../../test/real-app/team-attachments/run-fixture.mjs) 启动固定 app 和已安装离线依赖的 server fixture。编排器使用 `--fixture-attachments 1` 和一份空团队档案 `TW1 worker A`，分别写 `consumer.log` 和 `cloud.log`。云侧计数必须实测为 1 次上传、2 次分片写入、1 次完成和 2 次分片读取。增加一次未挂接的上传或缺少计数都会使完整验收失败。
+
+将 `test/real-app/team-attachments` 和父目录的 `evidence.mjs` 放入独立 tarball 消费者的同一相对位置。使用固定 app 回执中的构建命令，进程见证工具编译沿用下节。从独立消费者执行以下命令，日志目录使用新位置。
 
 ```sh
-node test/real-app/team-attachments/verify.mjs \
-  "$AGILELYNX_J1_APP_DATA" "$AGILELYNX_J1_HOST_PID" \
-  "$AGILELYNX_J1_KERNEL" "$AGILELYNX_J1_WITNESS"
+node test/real-app/team-attachments/run-fixture.mjs \
+  --app-bin "$AGILELYNX_J1_APP_BIN" --server-dir "$AGILELYNX_J1_SERVER_DIR" \
+  --kernel "$AGILELYNX_J1_KERNEL" --witness "$AGILELYNX_J1_WITNESS" \
+  --log-dir "$AGILELYNX_J1_LOG_DIR"
 ```
 
 本轮保留并发 start FAIL、完整团队 J1/API3 门禁及生产方 blob 身份对账、expiry CAS/二次 GC、GUI 下载缺口。

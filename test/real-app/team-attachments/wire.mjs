@@ -11,8 +11,16 @@ export const partSize = 4 * 1024 * 1024;
 export const positiveName = 'approved-binary';
 export const negativeName = 'outside-root-binary';
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-export const fixtureBytes = (label) => Buffer.alloc(partSize + 257, createHash('sha256').update(label).digest());
+export function fixtureBytes(label) {
+  const seed = (index) => createHash('sha256').update(JSON.stringify([label, index])).digest();
+  return Buffer.concat([Buffer.alloc(partSize, seed(0)), Buffer.alloc(257, seed(1))]);
+}
 export const note = (check, data = {}) => console.log(JSON.stringify({ check, ...data }));
+
+export function assertDownloadedBytes(downloaded, expected) {
+  assert(Buffer.isBuffer(downloaded) && downloaded.equals(expected) && sha256(downloaded) === sha256(expected),
+    'app download differs from the original bytes');
+}
 
 export function fixtureInputs() {
   return JSON.parse(process.env.TW1_ATTACHMENT_INPUT);

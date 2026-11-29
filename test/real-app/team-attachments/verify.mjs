@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { AppClient } from '@agilelynx/playwright';
 import { uuid } from '../evidence.mjs';
-import { eventually, expectStatus, fixtureBytes, localWire, negativeName, note, partSize, positiveName, sha256 } from './wire.mjs';
+import { assertDownloadedBytes, eventually, expectStatus, fixtureBytes, localWire, negativeName, note, partSize, positiveName, sha256 } from './wire.mjs';
 
 const [dataDir, hostPid, kernelPath, witness] = process.argv.slice(2);
 const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
@@ -112,8 +112,8 @@ async function checkReport(input, get, call, expected) {
   const first = expected.subarray(0, partSize);
   const second = expected.subarray(partSize);
   const manifest = sha256(`0:${first.length}:${sha256(first)}\n1:${second.length}:${sha256(second)}\n`);
-  assert(Buffer.isBuffer(downloaded) && downloaded.equals(expected) && sha256(downloaded) === sha256(expected) &&
-    downloaded.length === approved.bytes && approved.manifestSha256 === manifest &&
+  assertDownloadedBytes(downloaded, expected);
+  assert(downloaded.length === approved.bytes && approved.manifestSha256 === manifest &&
     Number(download.headers.get('content-length')) === expected.length &&
     download.headers.get('content-type') === 'application/octet-stream',
   'download did not match independent original bytes or verified cloud manifest');
@@ -136,7 +136,7 @@ async function checkReport(input, get, call, expected) {
     parts: 2, exactBytes: true, appOutbox: 'sent' });
   note('attachment-preview-evidence', { workers: 1, exit: 0, actualUsage: 1, exactSignals: 1, registrations: 1,
     reporterEndMs: reporter.reporterEndMs, processWitness: true, browserCdpClosed: true,
-    wrongRunApprovalStatus: 403, outsideRootApprovalStatus: 403, unapprovedDownloadStatus: 409, unapprovedUploads: 0 });
+    wrongRunApprovalStatus: 403, outsideRootApprovalStatus: 403, unapprovedDownloadStatus: 409, unapprovedDeclarationPending: true });
 }
 
 async function main() {
