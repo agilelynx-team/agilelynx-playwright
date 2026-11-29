@@ -111,6 +111,22 @@ app `f5278b7c98139c52f3d55aaf7480167b6eacbf1a` 和 server `be6058ed200b85ec910df
 - **生命周期与状态门禁**。两轮核对不同 claim 共用实例、释放首个 claim 后浏览器继续存活、后继实例拒绝旧 claim 和非当前 context。最后 stop 确认 CDP 端口拒连并返回 `team_state_unsupported`，空档案原 head 未移动。另用固定 server 在独立组分别提交真实 current 和 baseline，app 两次启动均返回 422，同名失败 attempt 无结果，两个已存在 revision 保留。固定生产方 E09、E15–E17 另验证过实际切号旧 writer、崩溃恢复、claim 和租约撤销。
 - **并发启动开放缺陷**。两个合法槽位同时向同一 run 首次 start，最小直连复现返回 200 和 403 `local_scope_changed`，即时查询 context ID 相同，只有成功槽持久化 usage，失败槽无 CDP 地址。另一轮曾在同 attempt 重放遇到同码，另有完整通过轮。错开 start 只用于隔离完成浏览器与报告复验，app 生产方继续定位。完整团队 J1、团队基线导入、状态同步和新密钥迁移继续开放。共享生命周期改动另跑生产方真实 M152 个人 scoped 定向测试，1 项通过。
 
+### 固定私有附件消费复验
+
+app 固定源码 `498d6d890455737c4ebc9c6a171d6b7f314a57f2`，server `be6058ed200b85ec910df7d820bf5c8ba16241da`。两端使用独立 Git 归档、依赖及构建目录。包使用原独立 tarball，实际执行其 reporter 上报、审批匹配、登记和收尾。正常协商保留真实 API2，仍拒绝团队 v2。局部验证驱动在测试进程内将原 writer 经真实 scoped REST 取得的 run 和唯一审批根交给 reporter，包运行代码及握手未改。
+
+macOS arm64、品牌 M152 build 0，单 worker 经 CDP 实测，实际 app 子进程路径与探针一致。报告验证 1 条真实 usage、1 条 signal、2 项独立附件声明。批准的文件由 app 经真实回环 Worker 写入隔离私有 R2，共两片、4,194,561 字节。app SQLite 确认为 `sent`，app REST 下载与原始字节、文件及分片清单 SHA-256 一致。Worker 请求计数为 1 次上传初始化、2 次分片写入、1 次完成和 2 次经 app 的分片读取。错 run 审批与正确 run 的根外路径均返回 403，未批准附件保持 pending、未传输且下载返回 409。Playwright 退出 0，实际 reporter 收尾约 172 ms。app、浏览器 CDP 和 server 监听已关闭，隔离运行数据已清理。
+
+在固定 app 的同名回执「消费方本地启动」基础上使用 `--fixture-attachments 1`。本轮只使用一份空团队档案 `TW1 worker A`。将 [验收驱动](../../test/real-app/team-attachments/verify.mjs) 所在目录及其父目录中的 `evidence.mjs` 放入独立 tarball 消费者的同一相对位置，见证工具编译沿用下节。
+
+```sh
+node test/real-app/team-attachments/verify.mjs \
+  "$AGILELYNX_J1_APP_DATA" "$AGILELYNX_J1_HOST_PID" \
+  "$AGILELYNX_J1_KERNEL" "$AGILELYNX_J1_WITNESS"
+```
+
+本轮保留并发 start FAIL、完整团队 J1/API3 门禁及生产方 blob 身份对账、expiry CAS/二次 GC、GUI 下载缺口。
+
 ### 重跑与生产方输入
 
 [验收驱动](../../test/real-app/verify.mjs)接受运行中的真实 app 发现目录、真实品牌内核二进制和两份专用档案。个人报告从 app SQLite 只读核对，需要标准 Python 3。安装包验收可将同一 `test/real-app` 目录放入独立消费者并运行同一条命令。浏览器验收要求调用方提供自己启动的隔离 app PID 和进程见证工具。macOS 工具仅核对 CDP 给出的两个隔离宿主子进程。其他平台的等价工具接收宿主和两个浏览器 PID，确认两者同时存活且归属该宿主，再以 NUL 分隔依次返回 PID、真实可执行路径、PID、真实可执行路径及终止符。
