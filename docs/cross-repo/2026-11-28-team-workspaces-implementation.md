@@ -103,6 +103,14 @@ P1b 接线覆盖 API2 个人兼容、API3 v1 显式个人与 v2 团队范围、�
 - **个人 scoped 局部预览**。握手保持 API2 且无团队 capability，常规包客户端仍选 API2。另通过 tarball 的 scoped 客户端和直连 HTTP 测试真实 CDP、claim 分离与释放、attempt 重放/冲突/取消、基线读写与错误 query/无效 claim、停止 operation 和旧实例拒绝。固定 app 生产方的 E09 另以实际回环账号登录和切号复验旧 context 拒绝。完整 API3 个人握手与团队实际启停、usage、附件仍待交付。
 - 宿主进程退出 0，app 和 server 监听关闭，隔离运行目录移除。正式票、系统钥匙串、原生 GUI、N−1 和 Windows 继续待验。
 
+### 固定团队局部预览
+
+app `f5278b7c98139c52f3d55aaf7480167b6eacbf1a` 和 server `be6058ed200b85ec910df7d820bf5c8ba16241da` 各自以 Git 归档隔离构建。app 使用 `test-util,dev-seed` 的 `serve-fixture`，二进制 SHA-256 `ac14b0ee62838791bb053c33fbb1465a85be03cb96637d9050407d56981e0435`。server 使用 `tw1-http-v1` 回环 fixture，实测 TW-1.server.4 组资格 GET 200。真实握手为 API2，无团队 capability，现役包正常协商拒绝 Env Spec v2。下列 scoped 结果来自单独直连测试。
+
+- **空档案与报告**。按 `parallelIndex` 选择实际发现的两份档案。错开两个 start 请求，两轮均采到绑定 app 隔离宿主且同时存活的两个品牌 M152 子进程，真实可执行路径与探针匹配。Playwright 通过轮退出 0，故意失败轮退出 1。每轮从真实 start 取 2 条 usage，按 run、项目、槽位、档案、实例和 revision 对照 app SQLite、云报告及 4 条 signals。故意错槽 start、伪造 usage 和错槽 usage 均拒绝。两轮共 9 项附件声明逐项对齐 ID、关联与本机独立文件字节，未批准登记和 pending 下载按预期拒绝。另在固定生产方 E14 验证经 fixture 批准的附件分片、恢复及下载。
+- **生命周期与状态门禁**。两轮核对不同 claim 共用实例、释放首个 claim 后浏览器继续存活、后继实例拒绝旧 claim 和非当前 context。最后 stop 确认 CDP 端口拒连并返回 `team_state_unsupported`，空档案原 head 未移动。另用固定 server 在独立组分别提交真实 current 和 baseline，app 两次启动均返回 422，同名失败 attempt 无结果，两个已存在 revision 保留。固定生产方 E09、E15–E17 另验证过实际切号旧 writer、崩溃恢复、claim 和租约撤销。
+- **并发启动开放缺陷**。两个合法槽位同时向同一 run 首次 start，最小直连复现返回 200 和 403 `local_scope_changed`，即时查询 context ID 相同，只有成功槽持久化 usage，失败槽无 CDP 地址。另一轮曾在同 attempt 重放遇到同码，另有完整通过轮。错开 start 只用于隔离完成浏览器与报告复验，app 生产方继续定位。完整团队 J1、团队基线导入、状态同步和新密钥迁移继续开放。共享生命周期改动另跑生产方真实 M152 个人 scoped 定向测试，1 项通过。
+
 ### 重跑与生产方输入
 
 [验收驱动](../../test/real-app/verify.mjs)接受运行中的真实 app 发现目录、真实品牌内核二进制和两份专用档案。个人报告从 app SQLite 只读核对，需要标准 Python 3。安装包验收可将同一 `test/real-app` 目录放入独立消费者并运行同一条命令。浏览器验收要求调用方提供自己启动的隔离 app PID 和进程见证工具。macOS 工具仅核对 CDP 给出的两个隔离宿主子进程。其他平台的等价工具接收宿主和两个浏览器 PID，确认两者同时存活且归属该宿主，再以 NUL 分隔依次返回 PID、真实可执行路径、PID、真实可执行路径及终止符。

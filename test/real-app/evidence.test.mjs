@@ -107,3 +107,29 @@ test('rejects same-version browser at wrong executable and rejects a non-overlap
   assert.throws(() => verifyLiveProcesses(peers, { processes: [sample.processes[0], { pid: 42, executable: '/owned/B' }] }, '/owned/A'));
   assert.throws(() => verifyLiveProcesses([peers[0], { slot: 1, pid: 41 }], sample, '/owned/A'));
 });
+
+test('preview cross-checks the actual instance, revision and exact pending attachment ID', async () => {
+  const { planned, actual, readAttachment } = persisted(true);
+  for (const [slot, usage] of actual.profileUsages.entries()) {
+    usage.instanceId = `instance-${slot}`;
+    for (const row of planned.cases.filter((row) => row.parallelIndex === slot)) {
+      row.instanceId = usage.instanceId;
+      row.stateRevision = null;
+    }
+  }
+  for (const signal of actual.signals) {
+    signal.attachments[0].syncState = 'pending';
+    planned.cases.find((row) => row.testId === signal.testId).attachment.attachmentId = signal.attachments[0].attachmentId;
+  }
+  const options = { attachmentState: 'pending' };
+  await verifyReport(planned, actual, readAttachment, options);
+  await assert.rejects(verifyReport(planned, actual, readAttachment), /attachment availability/);
+  actual.profileUsages[0].instanceId = 'other-instance';
+  await assert.rejects(verifyReport(planned, actual, readAttachment, options), /usage instance/);
+  actual.profileUsages[0].instanceId = 'instance-0';
+  actual.profileUsages[0].stateRevision = '1';
+  await assert.rejects(verifyReport(planned, actual, readAttachment, options), /usage state revision/);
+  actual.profileUsages[0].stateRevision = null;
+  actual.signals[0].attachments[0].attachmentId = 'd0342402-339c-4bc1-ba99-a421a59185a6';
+  await assert.rejects(verifyReport(planned, actual, readAttachment, options), /attachment declaration/);
+});

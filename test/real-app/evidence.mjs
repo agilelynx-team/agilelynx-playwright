@@ -20,7 +20,7 @@ export function verifyLiveProcesses(peers, sample, executable) {
   }
 }
 
-export async function verifyReport(expected, actual, readAttachment) {
+export async function verifyReport(expected, actual, readAttachment, { attachmentState = 'ready' } = {}) {
   assert.equal(actual.status, expected.status, 'persisted run status');
   assert.equal(actual.workers, 2, 'persisted worker count');
   assert.deepEqual(actual.totals, {
@@ -41,6 +41,8 @@ export async function verifyReport(expected, actual, readAttachment) {
         assert.equal(item.id, row.profileUsageId, 'usage differs from the worker start response');
         assert.equal(item.profileId, row.profileId, 'start usage Profile');
         assert.equal(item.project, row.project, 'start usage project');
+        if (row.instanceId !== undefined) assert.equal(item.instanceId, row.instanceId, 'usage instance');
+        if (row.stateRevision !== undefined) assert.equal(item.stateRevision, row.stateRevision, 'usage state revision');
       }
       assert(item.stateRevision === null || typeof item.stateRevision === 'string', 'actual revision wire shape');
     }
@@ -75,12 +77,13 @@ export async function verifyReport(expected, actual, readAttachment) {
         assert(uuid.test(identity), 'team attachment ID');
         assert.equal(attachment.mediaType, file.contentType, 'persisted attachment media type');
         assert.equal(attachment.signalSeq, signal.seq, 'team attachment belongs to another signal');
-        assert.equal(attachment.syncState, 'ready', 'team attachment availability');
+        if (file.attachmentId !== undefined) assert.equal(identity, file.attachmentId, 'persisted attachment declaration');
+        assert.equal(attachment.syncState, attachmentState, 'team attachment availability');
       } else {
         assert.equal(identity, file.path, 'persisted attachment path');
         assert.equal(attachment.contentType, file.contentType, 'persisted attachment media type');
       }
-      const content = await readAttachment(attachment);
+      const content = await readAttachment(attachment, file);
       if (file === row.attachment) {
         assert.deepEqual(Buffer.from(content), Buffer.from(caseAttachment(file.name)), 'persisted synthetic attachment bytes');
       } else {
