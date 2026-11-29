@@ -40,6 +40,20 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
       return '应用已重启？重跑测试';
     case 'app_too_old':
       return '更新 Agilelynx 应用';
+    case 'local_scope_changed':
+      return '确认 Agilelynx 应用中的账号和工作区后重新运行';
+    case 'team_permission_denied':
+      return '在 Agilelynx 应用中检查项目组权限或附件授权';
+    case 'team_session_required':
+      return '在 Agilelynx 应用中重新登录后运行';
+    case 'team_disabled':
+      return '等待 Agilelynx 应用启用团队工作区能力';
+    case 'team_profile_busy':
+      return '在 Agilelynx 应用中查看当前使用状态，待 Profile 释放后重试';
+    case 'team_instance_changed':
+      return '在 Agilelynx 应用中查看当前实例；重新运行前确认旧实例已收尾';
+    case 'team_sync_unavailable':
+      return '在 Agilelynx 应用中检查团队同步状态';
     case 'env_spec_invalid':
       return '检查 Env Spec 文件内容，参考 schema/env-spec.schema.json';
     case 'profile_not_found':
@@ -53,6 +67,14 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
       return '应用在等系统钥匙串授权：在系统授权框里点「允许」或「始终允许」';
     case 'profile_busy':
       return '关掉该 Profile 的手工窗口';
+    case 'profile_locked':
+      return '此档案暂不可新启动：在 Agilelynx 应用中检查可用档案与订阅状态';
+    case 'device_ineligible':
+      return '当前设备不具备档案启动资格：在 Agilelynx 应用中检查设备与订阅状态';
+    case 'entitlement_unavailable':
+      return '无法确认档案权益：在 Agilelynx 应用中检查并刷新账号状态后重试';
+    case 'entitlement_changed':
+      return '档案权益已变化：刷新应用中的档案启动资格后重新运行';
     case 'baseline_missing':
       return '运行 npx agilelynx baseline save --env … --profile …';
     case 'unsupported_platform':

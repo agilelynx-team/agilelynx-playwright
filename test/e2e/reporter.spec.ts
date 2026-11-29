@@ -198,3 +198,113 @@ test('app answering errors mid-run: exit code unchanged', async () => {
   const withReporter = await runChild(FIXTURES, 'failing', spec, 1, REPORT);
   expect(withReporter.code).toBe(plain.code);
 });
+
+test('API2 reporter preserves a passed run when the app denies an in-flight signal after token rotation', async () => {
+  const signals = fake.holdResponse('POST', '/runs/:id/signals');
+  const child = runChild(FIXTURES, 'basic', writeSpec(baseSpec()), 1, REPORT);
+  const held = await Promise.race([
+    signals,
+    child.then((run) => { throw new Error(`Child exited before reporting signals: ${run.out}`); }),
+  ]);
+
+  // A synthetic business denial tests the old transport without prescribing a new app error code.
+  const denied = { error: { code: 'fixture_only_scope_denied', message: '当前主体不允许该请求' } };
+  fake.rotateToken();
+  fake.respond('POST', '/runs/:id/signals', 403, denied);
+  fake.respond('PATCH', '/runs/:id', 403, denied);
+  held.reply(403, denied);
+
+  const run = await child;
+  expect(run.code, run.out).toBe(0);
+  expect(run.out).toContain('上报用例信号失败');
+  expect(run.results.map((result) => result.status)).toEqual(['passed', 'passed', 'passed', 'passed']);
+  const sent = fake.requests.filter((r) => r.path === held.request.path);
+  const firstSignal = sent.filter(({ body }) => (body as { signals: Signal[] }).signals.some(({ seq }) => seq === 0));
+  expect(firstSignal).toHaveLength(1);
+  expect(theRun().signals.size).toBe(0);
+});
+
+test('API3 team reporter associates two workers with actual usage and registers approved trace paths after signals', async () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const context = { accountContextId: uuid(1), personalWorkspaceId: uuid(2), accountId: uuid(3) };
+  const workspaceId = uuid(4);
+  const groupId = uuid(5);
+  const profiles = [uuid(6), uuid(7)];
+  const usages = [uuid(16), uuid(17)];
+  const runId = uuid(20);
+  const approveId = uuid(21);
+  const scope = `/workspaces/${workspaceId}/groups/${groupId}`;
+  const runPath = `${scope}/runs/${runId}`;
+  fake.respond('GET', '/status', 200, { version: '0.1.0', apiVersion: 3, capabilities: ['team-workspaces-v1'] });
+  fake.respond('GET', '/context', 200, context);
+  fake.respond('GET', `${scope}/profiles`, 200, {
+    items: profiles.map((id) => ({
+      id, name: 'same-name', kernelMajor: major, running: false, hasBaseline: false,
+      workspaceId, groupId, stateRevision: '8', baselineRevision: null, syncState: 'ready', occupiedBy: null,
+    })),
+    nextCursor: null,
+  });
+  for (const [slot, profileId] of profiles.entries()) {
+    const instanceId = uuid(30 + slot);
+    const claimId = uuid(40 + slot);
+    fake.respond('POST', `${scope}/profiles/${profileId}/start`, 200, {
+      cdpReady: true, cdpEndpoint: `http://${new URL(slot === 0 ? cdpA.endpoint : cdpB.endpoint).host}`,
+      kernelBuild: 5, chromiumVersion: `${major}.0`, warnings: [],
+      instanceId, claimId, profileId, profileUsageId: usages[slot], stateRevision: '8',
+    });
+    fake.respond('POST', `${scope}/profiles/${profileId}/stop`, 200, {
+      stopped: false, operationId: null, syncState: 'retained',
+    });
+  }
+  const registration = fake.holdResponse('POST', `${scope}/runs`);
+  fake.respond('PATCH', runPath, 204);
+  fake.respond('POST', `${runPath}/signals`, 204);
+  fake.respond('POST', `${runPath}/attachments/register`, 403, { error: { code: 'team_permission_denied', message: 'denied' } });
+
+  const spec = writeSpec({ ...baseSpec(), version: 2, workspaceId, groupId, profiles: profiles.map((id) => ({ id })) });
+  const child = runChild(FIXTURES, 'native-trace', spec, 2, REPORT);
+  const held = await Promise.race([
+    registration,
+    child.then((result) => { throw new Error(`Child exited before run registration: ${result.out}`); }),
+  ]);
+  try {
+    // Playwright does not await reporter.onBegin. Force a worker to negotiate before registration replies.
+    await expect.poll(() => fake.requests.filter((req) => req.path === '/status').length).toBeGreaterThan(1);
+  } finally {
+    held.reply(201, { id: runId, approvedRoots: [{ approvedRootId: approveId, kind: 'root', path: work }] });
+  }
+  const run = await child;
+  expect(run.code, run.out).toBe(0);
+  const scoped = fake.requests.filter((req) => req.path.startsWith(scope));
+  expect(scoped.every((req) => req.headers['x-agilelynx-context'] === context.accountContextId)).toBe(true);
+  const create = scoped.find((req) => req.path === `${scope}/runs`)!;
+  const project = (create.body as { projects: Record<string, unknown>[] }).projects[0]!;
+  expect(project).toMatchObject({ project: 'native-trace', mode: 'agilelynx', envSpec: { version: 2 } });
+  expect(project).not.toHaveProperty('envSpecPath');
+  for (const [slot, id] of profiles.entries()) {
+    const start = scoped.find((req) => req.path === `${scope}/profiles/${id}/start`)!;
+    const stop = scoped.find((req) => req.path === `${scope}/profiles/${id}/stop`)!;
+    expect(start.body).toMatchObject({ runId, project: 'native-trace', parallelIndex: slot });
+    expect(stop.body).toEqual({ instanceId: uuid(30 + slot), claimId: uuid(40 + slot) });
+  }
+  const batches = scoped.filter((req) => req.path === `${runPath}/signals`);
+  const signals = batches.flatMap((req) =>
+    (req.body as { signals: (Signal & { profileUsageId: string; attachments: { attachmentId: string }[] })[] }).signals);
+  expect(signals).toHaveLength(4);
+  expect(new Set(signals.map((signal) => signal.profileUsageId))).toEqual(new Set(usages));
+  for (const signal of signals) {
+    expect(signal.profileUsageId).toBe(usages[signal.parallelIndex!]);
+    expect(signal.attachments[0]).toMatchObject({ mediaType: 'application/zip' });
+    expect(signal.attachments[0]).not.toHaveProperty('path');
+  }
+  const registrations = scoped.filter((req) => req.path === `${runPath}/attachments/register`);
+  expect(registrations).toHaveLength(4);
+  for (const req of registrations) {
+    const body = req.body as { signalSeq: number; attachmentId: string; path: string; approvedRootId: string };
+    expect(body.approvedRootId).toBe(approveId);
+    expect(body.path.startsWith(work)).toBe(true);
+    expect(signals.find((signal) => signal.seq === body.signalSeq)?.attachments[0]?.attachmentId).toBe(body.attachmentId);
+    expect(scoped.indexOf(req)).toBeGreaterThan(scoped.indexOf(batches[0]!));
+  }
+  expect(run.out).toContain('登记测试附件失败');
+});

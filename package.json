@@ -31,7 +31,8 @@
       "types": "./dist/reporter.d.ts",
       "default": "./dist/reporter.js"
     },
-    "./env-spec.schema.json": "./schema/env-spec.schema.json"
+    "./env-spec.schema.json": "./schema/env-spec.schema.json",
+    "./env-spec-v2.schema.json": "./schema/env-spec-v2.schema.json"
   },
   "bin": {
     "agilelynx": "dist/cli.js"

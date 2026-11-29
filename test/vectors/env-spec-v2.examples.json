@@ -1,0 +1,170 @@
+{
+  "version": 2,
+  "vectors": [
+    {
+      "name": "team_slug_and_worker_order",
+      "valid": true,
+      "value": {
+        "version": 2,
+        "name": "checkout",
+        "kernelMajor": 152,
+        "workspaceId": "00000000-0000-4000-8000-000000000004",
+        "groupId": "00000000-0000-4000-8000-000000000005",
+        "profiles": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000015"
+          }
+        ],
+        "baseUrl": "https://example.test",
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    },
+    {
+      "name": "duplicate_id",
+      "valid": false,
+      "value": {
+        "version": 2,
+        "name": "checkout",
+        "kernelMajor": 152,
+        "workspaceId": "00000000-0000-4000-8000-000000000004",
+        "groupId": "00000000-0000-4000-8000-000000000005",
+        "profiles": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000006"
+          }
+        ],
+        "baseUrl": "https://example.test",
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    },
+    {
+      "name": "name_profile_rejected",
+      "valid": false,
+      "value": {
+        "version": 2,
+        "name": "checkout",
+        "kernelMajor": 152,
+        "workspaceId": "00000000-0000-4000-8000-000000000004",
+        "groupId": "00000000-0000-4000-8000-000000000005",
+        "profiles": [
+          "example"
+        ],
+        "baseUrl": "https://example.test",
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    },
+    {
+      "name": "group_missing",
+      "valid": false,
+      "value": {
+        "version": 2,
+        "name": "checkout",
+        "kernelMajor": 152,
+        "workspaceId": "00000000-0000-4000-8000-000000000004",
+        "profiles": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006"
+          }
+        ],
+        "baseUrl": "https://example.test",
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    },
+    {
+      "name": "group_override_in_profile",
+      "valid": false,
+      "value": {
+        "version": 2,
+        "name": "checkout",
+        "kernelMajor": 152,
+        "workspaceId": "00000000-0000-4000-8000-000000000004",
+        "groupId": "00000000-0000-4000-8000-000000000005",
+        "profiles": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "groupId": "00000000-0000-4000-8000-000000000016"
+          }
+        ],
+        "baseUrl": "https://example.test",
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        }
+      }
+    },
+    {
+      "name": "identity_payload_rejected",
+      "valid": false,
+      "value": {
+        "version": 2,
+        "name": "checkout",
+        "kernelMajor": 152,
+        "workspaceId": "00000000-0000-4000-8000-000000000004",
+        "groupId": "00000000-0000-4000-8000-000000000005",
+        "profiles": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006"
+          }
+        ],
+        "baseUrl": "https://example.test",
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        },
+        "storageState": {}
+      }
+    },
+    {
+      "name": "invalid_nested_viewport_rejected",
+      "valid": false,
+      "value": {
+        "version": 2,
+        "name": "checkout",
+        "kernelMajor": 152,
+        "workspaceId": "00000000-0000-4000-8000-000000000004",
+        "groupId": "00000000-0000-4000-8000-000000000005",
+        "profiles": [
+          {
+            "id": "00000000-0000-4000-8000-000000000006"
+          }
+        ],
+        "baseUrl": "https://example.test",
+        "viewport": {
+          "width": 1280,
+          "height": 720,
+          "scale": 2
+        }
+      }
+    },
+    {
+      "name": "v1_not_v2",
+      "valid": false,
+      "value": {
+        "version": 1,
+        "name": "checkout",
+        "kernelMajor": 152,
+        "profiles": [
+          "example"
+        ]
+      }
+    }
+  ]
+}

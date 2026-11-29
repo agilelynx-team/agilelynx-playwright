@@ -101,6 +101,21 @@ test('empty chromiumVersion from the app falls back to the browser version', asy
   for (const r of run.results) expect(meta(r), r.title).toMatchObject({ kernelBuild: 0, chromiumVersion: version });
 });
 
+test('an existing CDP endpoint is usable even when the diagnostic snapshot locks new starts', async () => {
+  // cdpA is already live. The app's successful start is authoritative for a same-mode reconnect.
+  fake.respond('GET', '/profile-access', 200, {
+    schemaVersion: 1, scope: 'device_local_library', generation: 1, selectionRevision: 1,
+    state: 'authorized', limit: { kind: 'limited', value: 1 }, used: 2, reserved: 0,
+    canCreate: false, selectedProfileIds: ['p-b'],
+    profiles: [{ id: 'p-a', selected: false, canStart: false, reason: 'profile_locked', occupied: true }],
+  });
+  const run = await runChild('basic', writeSpec({ ...baseSpec(), profiles: ['qa-a'] }), 1);
+  expect(run.code, run.out).toBe(0);
+  expect(starts()).toHaveLength(1);
+  expect(run.results.length).toBeGreaterThan(0);
+  for (const result of run.results) expect(meta(result), result.title).toMatchObject({ mode: 'agilelynx' });
+});
+
 test('two workers use two profiles by parallelIndex', async () => {
   const run = await runChild('basic', writeSpec(baseSpec()), 2);
   expect(run.code, run.out).toBe(0);

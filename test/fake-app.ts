@@ -28,12 +28,16 @@ export interface FakeAppOptions {
   noDiscovery?: boolean;
 }
 
-export interface Override {
+interface Override {
   method: string;
   pathPattern: string | RegExp;
-  status: number;
-  body: unknown;
   times: number;
+  handle(req: Req, res: ServerResponse): void;
+}
+
+interface HeldResponse {
+  request: Req;
+  reply(status: number, body?: unknown): void;
 }
 
 export interface FakeRun {
@@ -59,6 +63,8 @@ export interface FakeApp {
     body?: unknown,
     opts?: { times?: number },
   ): void;
+  /** Intercept one authenticated request (or the public status handshake) and let the test reply. */
+  holdResponse(method: string, pathPattern: string | RegExp): Promise<HeldResponse>;
   clearOverrides(): void;
   clearRequests(): void;
   /** Close, listen on a new port with a new token, rewrite discovery files. */
@@ -130,6 +136,13 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
       ...p,
       hasBaseline: baselines.has(p.id),
     })));
+    // Policy-specific tests override this route; the default fake allows its fixture profiles.
+    if (method === 'GET' && path === '/profile-access') return send(res, 200, {
+      schemaVersion: 1, scope: 'device_local_library', generation: 0, selectionRevision: 0,
+      state: 'authorized', limit: { kind: 'unlimited' }, used: profiles.length, reserved: 0,
+      canCreate: true, selectedProfileIds: profiles.map((p) => p.id),
+      profiles: profiles.map((p) => ({ id: p.id, selected: true, canStart: true, reason: null, occupied: false })),
+    });
     if (method === 'GET' && path === '/kernels') {
       return send(res, 200, opts.kernels ?? [{ major: 152, build: 5, chromiumVersion: '152.0.7977.140', supportEnds: null, source: 'manifest' }]);
     }
@@ -211,7 +224,7 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
       const ov = overrides.find((o) => o.times > 0 && o.method === req.method && matchPath(o.pathPattern, path));
       if (ov) {
         if (ov.times !== Infinity) ov.times -= 1;
-        return send(res, ov.status, ov.body);
+        return ov.handle(req, res);
       }
       route(req, res);
     });
@@ -241,7 +254,20 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
     get token() { return token; },
     requests, baselines, runs,
     respond(method, pathPattern, status, body, o) {
-      overrides.unshift({ method: method.toUpperCase(), pathPattern, status, body, times: o?.times ?? Infinity });
+      overrides.unshift({
+        method: method.toUpperCase(), pathPattern, times: o?.times ?? Infinity,
+        handle: (_req, res) => send(res, status, body),
+      });
+    },
+    holdResponse(method, pathPattern) {
+      return new Promise((resolve) => {
+        overrides.unshift({
+          method: method.toUpperCase(), pathPattern, times: 1,
+          handle(request, res) {
+            resolve({ request, reply: (status, body) => send(res, status, body) });
+          },
+        });
+      });
     },
     clearOverrides() { overrides.length = 0; },
     clearRequests() { requests.length = 0; },

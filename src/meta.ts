@@ -32,4 +32,7 @@ export interface MetaBody extends Counters {
   kernelBuild: number | undefined;
   chromiumVersion: string | undefined;
   mode: 'agilelynx' | 'fallback';
+  runId?: string;
+  profileUsageId?: string | null;
+  accountContextId?: string;
 }

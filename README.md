@@ -94,7 +94,7 @@ import { test, expect } from '@agilelynx/playwright';
 
 ## Env Spec
 
-一个 JSON 文件，版本 `1`，描述「用哪个浏览器内核大版本、哪些 Profile、什么运行环境」。编辑器补全用 `$schema`。下面的 Env Spec 放在 `envs/` 子目录（如 `envs/m152-qa.env.json`），所以路径是 `../node_modules/…`；`$schema` 的路径相对于 Env Spec 文件本身，文件在项目根目录时写 `./node_modules/…`，更深一层再多一个 `../`：
+一个 JSON 文件，描述「用哪个浏览器内核大版本、哪些 Profile、什么运行环境」。个人工作区用版本 `1`。编辑器补全用 `$schema`。下面的 Env Spec 放在 `envs/` 子目录（如 `envs/m152-qa.env.json`），所以路径是 `../node_modules/…`；`$schema` 的路径相对于 Env Spec 文件本身，文件在项目根目录时写 `./node_modules/…`，更深一层再多一个 `../`：
 
 ```json
 {
@@ -114,6 +114,8 @@ import { test, expect } from '@agilelynx/playwright';
 （包也导出 `@agilelynx/playwright/env-spec.schema.json`，供支持包导出路径的工具引用。）
 
 必填：`version`、`name`（1–64 字）、`kernelMajor`（整数 ≥ 1）、`profiles`（Profile 名数组，不重复）。可选运行层键：`timezoneId`、`locale`、`viewport`、`colorScheme`（`light` / `dark`）、`reducedMotion`（`reduce` / `no-preference`）、`geolocation`（`latitude`、`longitude`、可选 `accuracy`）、`baseUrl`（`http(s)://`）、`permissions`、`offline`、`extraHttpHeaders`。出现其他键会报 `env_spec_invalid`；`userAgent`、`executablePath`、`channel`、`storageState`、`proxy`、`httpCredentials` 会被明确拒绝并说明原因（内核由 `kernelMajor` 决定，存储与代理由应用里的 Profile 决定）。
+
+团队场景用版本 `2`，填应用给出的 `workspaceId`、`groupId` 和有序的 `profiles: [{ "id": "…" }]`。使用同组 Profile 的小写 UUID，并将 `$schema` 指向同目录分发的 `schema/env-spec-v2.schema.json`，也可使用 `@agilelynx/playwright/env-spec-v2.schema.json` 导出。团队运行需要应用公告 API3 的 `team-workspaces-v1` 能力。API3 下的个人 v1 场景仍按名称选档，固定在连接时获取的个人工作区。
 
 ## workers 与 Profile
 
@@ -144,7 +146,7 @@ Profile 是应用里持久的档案，包通过 CDP 连到它的默认 context�
 - fallback 模式下是空操作（每个测试本来就是全新 context）；
 - 没有基线时报 `baseline_missing`，提示里带完整的保存命令。
 
-保存基线：先用 `npx agilelynx baseline save --env <文件> --profile <名>` 启动有窗口的 Profile，在窗口里准备好登录态后回到终端按回车，包采集当前存储并交给应用。详见 [命令行](#命令行)。
+保存基线：先用 `npx agilelynx baseline save --env <文件> --profile <名或 UUID>` 启动有窗口的 Profile，在窗口里准备好登录态后回到终端按回车，包采集当前存储并交给应用。个人用名称，团队用 UUID。详见 [命令行](#命令行)。
 
 性能：每个测试多出一次恢复，实测约为（本机为 Apple M4 Pro，CI 为 GitHub 托管机）
 
@@ -169,25 +171,34 @@ Profile 是应用里持久的档案，包通过 CDP 连到它的默认 context�
 在 `reporter` 里加上 `'@agilelynx/playwright/reporter'`。它会：
 
 - 测试开始时向应用登记本次运行，显示在「测试报告」页（project、Env Spec、workers、Playwright 与包的版本）；
-- 每个用例结束上报一条结果，批量发送；
+- 每个用例结束记录一条结果，每 50 条或 2 秒批量发送；
 - 每个 project 首个用例后补报实际的内核构建号与 Chromium 版本；
 - 运行结束时补报结果汇总，最多等待 5 秒。
 
 登记只针对配置了 `use.agilelynx` 的 project。应用不可用或登记失败时，只打印一条警告（`[agilelynx] 未登记本次运行：…`），**绝不改变测试的退出码**。
 
+团队报告按工作区、项目组登记，使用实际启动返回的 Profile usage 标识关联用例。经应用批准的附件路径交给本地应用登记，应用负责文件确认与后续同步。团队信号只携带附件声明。
+
 ## 命令行
 
 ```
-npx agilelynx baseline save --env <文件> --profile <名> [--no-wait]
+npx agilelynx baseline save --env <文件> --profile <名或 UUID> [--no-wait]
 npx agilelynx doctor [--env <文件>]
 ```
 
 - `baseline save`：启动该 Profile（有窗口）、连接、提示在窗口里准备好登录态后按回车、采集存储并保存为该 Profile 的基线、断开并停止。`--no-wait` 不等回车，立即采集。完成后打印站点数与 cookie 数（不打印内容）。Profile 正被手工窗口占用时报 `profile_busy`。
+- 团队的 `baseline save` 使用 Profile UUID。采集后先完成本次停止与同步，再由应用按权限和预期基线修订保存。团队 `doctor` 只读核对组运行权限、团队策略与设备资格。
   - localStorage 的采集范围：打开着的页面所在站点、cookie 所属站点、Env Spec 的 `baseUrl`。其他站点的 localStorage 只有在按回车时该站点有页面开着才会采集。
-- `doctor`：逐项自检并打印 ✓ / ✗：发现文件、`apiVersion`、Env Spec（给了 `--env` 时）、Profile 是否存在且内核大版本一致、内核是否已安装、授权票状态。某项失败时后续依赖它的项显示「跳过」。
+- `doctor`：逐项自检并打印 ✓ / ✗：发现文件、`apiVersion`、Env Spec（给了 `--env` 时）、Profile 是否存在且内核大版本一致、档案启动资格、内核是否已安装、授权票状态。某项失败时后续依赖它的项显示「跳过」。
+  - 档案启动资格来自本地 API2 增量 `GET /profile-access`（`schemaVersion:1`）：显示本库已用/预留数、上限和可创建状态；给了 `--env` 时按档案 ID 检查所列档案的新启动资格。达到创建上限不代表已选档案不能启动。
+  - 未知版本、范围、状态、限额种类、无效响应或缺少目标档案资格均按检查失败处理，不当作不限。旧 API2 应用未提供该路由时此项失败、退出 1；普通 worker / 基线启动不预先查询该快照，最低握手版本仍为 2。
+  - `device_ineligible` 的明确零上限显示为设备无资格，不退回匿名；`policy_pending` 显示企业档案策略待确定、上限未知，不授不限，也不自行决定企业旧票的启动或新增策略。
+  - 这是只读诊断，不启动内核、不取票，也不修改可用集合。快照不保证取票或实际启动成功；没有 `--env` 时不判定具体档案。锁定针对新实例；同模式活实例能否重连由应用的 `start` 判断，包不以诊断快照拦截重连。
 - 退出码：`0` 成功，`1` 运行失败（`doctor` 有任何 ✗ 也是 `1`），`2` 用法错误（未知命令、缺参数）。
 
 ## fallback
+
+团队 Env Spec v2 禁用 fallback，包括应用未启动和所需内核未安装的情况。
 
 `fallback: 'playwright'` 时，下列情形退回 Playwright 自带 Chromium，套用 Env Spec 的运行层（`timezoneId`、`locale` 等走 Playwright 原生选项），并打印一次 `[agilelynx] 未使用 Agilelynx：浏览器版本与档案未钉住`：
 
@@ -195,7 +206,7 @@ npx agilelynx doctor [--env <文件>]
 - `kernel_missing`：所需浏览器内核未安装；
 - `unsupported_platform`：当前平台没有默认应用数据目录。
 
-以下情形**从不** fallback，会原样报错：授权票问题（`ticket_unavailable`）、`profile_busy`、`app_timeout`、`keychain_timeout` 以及 Profile、Env Spec 的各类错误。它们是需要你处理的状态，不该被静默绕开。
+以下情形**从不** fallback，会原样报错：授权票问题（`ticket_unavailable`）、`profile_locked`、`device_ineligible`、`entitlement_unavailable`、`entitlement_changed`、`profile_busy`、`app_timeout`、`keychain_timeout` 以及 Profile、Env Spec 的各类错误。未知错误码也不 fallback。它们是需要你处理的状态，不该被静默绕开。
 
 fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`browser` fixture 仍不可用，`baseUrl` 由 Playwright 原生 `baseURL` 套用。`headless` 在 `agilelynx.headless` 未设置时沿用 Playwright 的 `headless`（缺省 `true`），因此没有显示器的 CI 也能跑。
 
@@ -216,6 +227,10 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `kernel_missing` | 所需浏览器内核未安装 | 在 Agilelynx 应用「测试场景」页的「浏览器版本」标签安装浏览器内核 M`<major>` |
 | `kernel_mismatch` | 连上的浏览器内核实际大版本与 `kernelMajor` 不一致，拒绝运行 | 检查 Profile 使用的浏览器内核大版本 |
 | `profile_busy` | 该 Profile 正被手工窗口占用 | 关掉该 Profile 的手工窗口 |
+| `profile_locked` | 档案不在可用集合或运行/启动占位已满，拒绝新启动 | 此档案暂不可新启动：在 Agilelynx 应用中检查可用档案与订阅状态 |
+| `device_ineligible` | 当前设备无档案启动资格，区别于本库档案选择或数量锁 | 当前设备不具备档案启动资格：在 Agilelynx 应用中检查设备与订阅状态 |
+| `entitlement_unavailable` | 当前档案权益不可确认 | 无法确认档案权益：在 Agilelynx 应用中检查并刷新账号状态后重试 |
+| `entitlement_changed` | 启动期间权益代次已变化 | 档案权益已变化：刷新应用中的档案启动资格后重新运行 |
 | `baseline_missing` | `freshStorage` 需要基线但 Profile 还没有 | 运行提示里给出的 `npx agilelynx baseline save --env … --profile …` |
 | `ticket_unavailable` | 授权票不可用，`reason` 说明原因（下表） | 按 `reason` |
 | `browser_unavailable` | 使用了 `browser` fixture | 在测试参数里改用 `context` 或 `page` |
@@ -225,6 +240,12 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `stdin_closed` | `baseline save` 等回车时标准输入已关闭（仅命令行） | 交互终端里运行，或加 `--no-wait` 立即采集 |
 
 应用返回的其他错误码原样透传，`hint` 为「详情见应用日志」。
+
+上述四个档案权益错误在 worker 启动与 `baseline save` 中均直接报错，不自动重试、不改用 Playwright；本地 HTTP 401 仍只表示 Bearer 鉴权失败。
+
+这四种错误的应用响应仅含 `error.code/message`，不带 `reason`、设备数或 `retryAfter`；`ticket_unavailable` 仍保留原字段，409 / `reason: unauthorized` 是账号会话问题，不走本地 Bearer 恢复。`policy_pending` 是资格 state，不是 reason。已收到新启动拒绝时不自动 stop、删档或换档；请求超时不能证明应用未执行或已清理，仍按原失败与清理边界处理。
+
+已有自动化端点复核失败也可能返回既有 `kernel_timeout`，此时应用保留仍存活的实例与占位；新启动就绪超时则清理该次进程，不能仅凭此 code 判断实例已停止。复核期间进程退出可返回 `kernel_crashed`。这类旧端点失败不触发包自动 stop、重试或 fallback；先在应用中查看状态，需要停止时显式操作，之后的新进程仍重新检查资格。
 
 `ticket_unavailable` 的 `reason`：
 
@@ -238,6 +259,8 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `ticket_file_expired` | 向管理员索取新票文件并在 Agilelynx 应用侧栏底部的账号里导入 |
 
 ## 开发
+
+仓库维护从 [AGENTS.md](AGENTS.md) 开始；设计、契约来源与发布边界均由该入口指向本仓文档。
 
 ```sh
 npm run build        # tsc，产物在 dist/

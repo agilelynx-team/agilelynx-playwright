@@ -1,0 +1,356 @@
+{
+  "fixtureSchemaVersion": 1,
+  "documentRevision": "2026-11-19-p2.1",
+  "normalization": "Synthetic profile IDs/CDP port. Only error.message is replaced; consumers must not parse display text. No product code is defined by compatibility sentinels.",
+  "status": {
+    "version": "0.1.0",
+    "apiVersion": 2
+  },
+  "targetProfileId": "00000000-0000-4000-8000-000000000006",
+  "snapshots": {
+    "anonymous": {
+      "schemaVersion": 1,
+      "scope": "device_local_library",
+      "generation": 12,
+      "selectionRevision": 12,
+      "state": "anonymous",
+      "limit": {
+        "kind": "limited",
+        "value": 2
+      },
+      "used": 6,
+      "reserved": 0,
+      "canCreate": false,
+      "selectedProfileIds": ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"],
+      "profiles": [
+        {"id": "00000000-0000-4000-8000-000000000001", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000002", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000003", "selected": false, "canStart": false, "reason": "profile_locked", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000004", "selected": false, "canStart": false, "reason": "profile_locked", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000005", "selected": false, "canStart": false, "reason": "profile_locked", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000006", "selected": false, "canStart": false, "reason": "profile_locked", "occupied": false}
+      ]
+    },
+    "free_with_locked_profile": {
+      "schemaVersion": 1,
+      "scope": "device_local_library",
+      "generation": 12,
+      "selectionRevision": 12,
+      "state": "authorized",
+      "limit": {
+        "kind": "limited",
+        "value": 5
+      },
+      "used": 6,
+      "reserved": 0,
+      "canCreate": false,
+      "selectedProfileIds": ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005"],
+      "profiles": [
+        {"id": "00000000-0000-4000-8000-000000000001", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000002", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000003", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000004", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000005", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000006", "selected": false, "canStart": false, "reason": "profile_locked", "occupied": false}
+      ]
+    },
+    "personal": {
+      "schemaVersion": 1,
+      "scope": "device_local_library",
+      "generation": 12,
+      "selectionRevision": 12,
+      "state": "authorized",
+      "limit": {
+        "kind": "unlimited"
+      },
+      "used": 6,
+      "reserved": 0,
+      "canCreate": true,
+      "selectedProfileIds": ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005", "00000000-0000-4000-8000-000000000006"],
+      "profiles": [
+        {"id": "00000000-0000-4000-8000-000000000001", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000002", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000003", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000004", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000005", "selected": true, "canStart": true, "reason": null, "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000006", "selected": true, "canStart": true, "reason": null, "occupied": false}
+      ]
+    },
+    "unknown_or_expired": {
+      "schemaVersion": 1,
+      "scope": "device_local_library",
+      "generation": 12,
+      "selectionRevision": 12,
+      "state": "unavailable",
+      "limit": {
+        "kind": "unknown"
+      },
+      "used": 6,
+      "reserved": 0,
+      "canCreate": false,
+      "selectedProfileIds": [],
+      "profiles": [
+        {"id": "00000000-0000-4000-8000-000000000001", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000002", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000003", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000004", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000005", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000006", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false}
+      ]
+    },
+    "device_ineligible": {
+      "schemaVersion": 1,
+      "scope": "device_local_library",
+      "generation": 12,
+      "selectionRevision": 12,
+      "state": "device_ineligible",
+      "limit": {
+        "kind": "limited",
+        "value": 0
+      },
+      "used": 6,
+      "reserved": 0,
+      "canCreate": false,
+      "selectedProfileIds": [],
+      "profiles": [
+        {"id": "00000000-0000-4000-8000-000000000001", "selected": false, "canStart": false, "reason": "device_ineligible", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000002", "selected": false, "canStart": false, "reason": "device_ineligible", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000003", "selected": false, "canStart": false, "reason": "device_ineligible", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000004", "selected": false, "canStart": false, "reason": "device_ineligible", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000005", "selected": false, "canStart": false, "reason": "device_ineligible", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000006", "selected": false, "canStart": false, "reason": "device_ineligible", "occupied": false}
+      ]
+    },
+    "enterprise_pending": {
+      "schemaVersion": 1,
+      "scope": "device_local_library",
+      "generation": 12,
+      "selectionRevision": 12,
+      "state": "policy_pending",
+      "limit": {
+        "kind": "unknown"
+      },
+      "used": 6,
+      "reserved": 0,
+      "canCreate": false,
+      "selectedProfileIds": [],
+      "profiles": [
+        {"id": "00000000-0000-4000-8000-000000000001", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000002", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000003", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000004", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000005", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false},
+        {"id": "00000000-0000-4000-8000-000000000006", "selected": false, "canStart": false, "reason": "entitlement_unavailable", "occupied": false}
+      ]
+    }
+  },
+  "errors": {
+    "profile_locked": {
+      "httpStatus": 402,
+      "body": {
+        "error": {
+          "code": "profile_locked",
+          "message": "<opaque display text>"
+        }
+      }
+    },
+    "device_ineligible": {
+      "httpStatus": 402,
+      "body": {
+        "error": {
+          "code": "device_ineligible",
+          "message": "<opaque display text>"
+        }
+      }
+    },
+    "entitlement_unavailable": {
+      "httpStatus": 503,
+      "body": {
+        "error": {
+          "code": "entitlement_unavailable",
+          "message": "<opaque display text>"
+        }
+      }
+    },
+    "entitlement_changed": {
+      "httpStatus": 409,
+      "body": {
+        "error": {
+          "code": "entitlement_changed",
+          "message": "<opaque display text>"
+        }
+      }
+    },
+    "local_bearer": {
+      "httpStatus": 401,
+      "body": {
+        "error": {
+          "code": "unauthorized",
+          "message": "<opaque display text>"
+        }
+      }
+    },
+    "ticket_device_limit": {
+      "httpStatus": 402,
+      "body": {
+        "error": {
+          "code": "ticket_unavailable",
+          "message": "<opaque display text>",
+          "reason": "payment_required",
+          "deviceLimit": 1,
+          "devicesBound": 2
+        }
+      }
+    },
+    "ticket_session": {
+      "httpStatus": 409,
+      "body": {
+        "error": {
+          "code": "ticket_unavailable",
+          "message": "<opaque display text>",
+          "reason": "unauthorized"
+        }
+      }
+    }
+  },
+  "compatibility": {
+    "old_api2_status": {
+      "version": "0.1.0",
+      "apiVersion": 2
+    },
+    "old_api2_missing_route": {
+      "httpStatus": 404,
+      "body": ""
+    },
+    "missing_required_field_200": {
+      "httpStatus": 200,
+      "body": {
+        "schemaVersion": 1,
+        "scope": "device_local_library",
+        "generation": 12,
+        "selectionRevision": 12,
+        "state": "authorized",
+        "limit": {
+          "kind": "limited",
+          "value": 5
+        },
+        "used": 6,
+        "reserved": 0,
+        "canCreate": false,
+        "selectedProfileIds": ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005"]
+      }
+    },
+    "future_schema_200": {
+      "httpStatus": 200,
+      "body": {
+        "schemaVersion": 2,
+        "scope": "device_local_library",
+        "generation": 12,
+        "selectionRevision": 12,
+        "state": "authorized",
+        "limit": {
+          "kind": "unlimited"
+        },
+        "used": 6,
+        "reserved": 0,
+        "canCreate": true,
+        "selectedProfileIds": ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005", "00000000-0000-4000-8000-000000000006"],
+        "profiles": [
+          {"id": "00000000-0000-4000-8000-000000000001", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000002", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000003", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000004", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000005", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000006", "selected": true, "canStart": true, "reason": null, "occupied": false}
+        ]
+      }
+    },
+    "future_optional_field_200": {
+      "httpStatus": 200,
+      "body": {
+        "schemaVersion": 1,
+        "scope": "device_local_library",
+        "generation": 12,
+        "selectionRevision": 12,
+        "state": "authorized",
+        "limit": {
+          "kind": "limited",
+          "value": 5
+        },
+        "used": 6,
+        "reserved": 0,
+        "canCreate": false,
+        "selectedProfileIds": ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005"],
+        "profiles": [
+          {"id": "00000000-0000-4000-8000-000000000001", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000002", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000003", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000004", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000005", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000006", "selected": false, "canStart": false, "reason": "profile_locked", "occupied": false}
+        ],
+        "futureDiagnostic": "ignore this field"
+      }
+    },
+    "old_profiles_no_eligibility_fields": {
+      "httpStatus": 200,
+      "body": [
+        {
+          "id": "00000000-0000-4000-8000-000000000006",
+          "name": "saved-profile",
+          "kernelMajor": 152,
+          "running": false,
+          "hasBaseline": false
+        }
+      ]
+    },
+    "target_absent_after_deletion_200": {
+      "httpStatus": 200,
+      "body": {
+        "schemaVersion": 1,
+        "scope": "device_local_library",
+        "generation": 13,
+        "selectionRevision": 13,
+        "state": "authorized",
+        "limit": {
+          "kind": "limited",
+          "value": 5
+        },
+        "used": 5,
+        "reserved": 0,
+        "canCreate": false,
+        "selectedProfileIds": ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005"],
+        "profiles": [
+          {"id": "00000000-0000-4000-8000-000000000001", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000002", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000003", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000004", "selected": true, "canStart": true, "reason": null, "occupied": false},
+          {"id": "00000000-0000-4000-8000-000000000005", "selected": true, "canStart": true, "reason": null, "occupied": false}
+        ]
+      }
+    }
+  },
+  "lifecycle": {
+    "stopped": {
+      "running": false,
+      "pending": false,
+      "mode": null
+    },
+    "running_automation": {
+      "running": true,
+      "pending": false,
+      "mode": "automation",
+      "cdpEndpoint": "http://127.0.0.1:51234"
+    },
+    "same_mode_reconnect": {
+      "httpStatus": 200,
+      "body": {
+        "cdpReady": true,
+        "cdpEndpoint": "http://127.0.0.1:51234",
+        "kernelBuild": 7,
+        "chromiumVersion": "152.0.7000.1",
+        "warnings": ["<opaque display text>"]
+      }
+    }
+  }
+}
