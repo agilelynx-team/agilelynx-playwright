@@ -1,4 +1,5 @@
 // Sample only owned app children and their CDP-reported browser children.
+#include <errno.h>
 #include <libproc.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -54,7 +55,64 @@ static bool snapshot_parents(pid_t host, const char *supervisor_executable,
         (parents[1] && (supervisor_executable == NULL || parents[0] != parents[1])));
 }
 
+static bool executable_matches(pid_t pid, const char *expected) {
+    char executable[PATH_MAX];
+    return canonical_executable(pid, executable) && strcmp(executable, expected) == 0;
+}
+
+static bool is_child_of(pid_t parent, pid_t child) {
+    pid_t children[256];
+    int count = child_pids(parent, children);
+    for (int i = 0; i < count; i++) {
+        if (children[i] == child) return true;
+    }
+    return false;
+}
+
+static bool launchd_owns(pid_t host, pid_t proxy, pid_t guardian, pid_t browser, const char *expected) {
+    // Read the exact guardian's ppid without enumerating launchd's other jobs.
+    struct proc_bsdinfo info;
+    if (proc_pidinfo(guardian, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != sizeof(info) ||
+        info.pbi_pid != (uint32_t)guardian || info.pbi_ppid != 1 || info.pbi_pgid != (uint32_t)guardian ||
+        info.pbi_uid != (uint32_t)geteuid()) return false;
+    return executable_matches(host, expected) && is_child_of(host, proxy) &&
+        executable_matches(proxy, expected) && executable_matches(guardian, expected) &&
+        is_child_of(guardian, browser) && getpgid(browser) == guardian;
+}
+
+static int launchd_witness(int argc, char **argv) {
+    if (argc < 7 || argc > 135) return 2;
+    char expected[PATH_MAX];
+    if (!realpath(argv[2], expected)) return 2;
+    pid_t host = parse_pid(argv[3]);
+    pid_t proxy = parse_pid(argv[4]);
+    pid_t guardian = parse_pid(argv[5]);
+    pid_t browser = parse_pid(argv[6]);
+    if (!host || !proxy || !guardian || !browser || guardian == browser || host == proxy ||
+        host == guardian || proxy == guardian) return 2;
+    if (!launchd_owns(host, proxy, guardian, browser, expected)) return 3;
+    char executable[PATH_MAX];
+    if (!canonical_executable(browser, executable)) return 4;
+    for (int i = 7; i < argc; i++) {
+        pid_t member = parse_pid(argv[i]);
+        if (!member || getpgid(member) != guardian) return 3;
+    }
+    if (!launchd_owns(host, proxy, guardian, browser, expected)) return 3;
+    printf("%d%c%s%c", browser, 0, executable, 0);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "--launchd") == 0) return launchd_witness(argc, argv);
+    if (argc == 3 && strcmp(argv[1], "--group-empty") == 0) {
+        pid_t group = parse_pid(argv[2]);
+        pid_t member;
+        if (!group) return 2;
+        errno = 0;
+        int count = proc_listpgrppids(group, &member, sizeof(member));
+        if (errno != 0 || count < 0) return 4;
+        return count == 0 ? 0 : 3;
+    }
     int first_pid = 1;
     const char *supervisor_executable = NULL;
     char expected[PATH_MAX];

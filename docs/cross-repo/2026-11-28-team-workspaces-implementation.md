@@ -156,9 +156,23 @@ supervisor 自身 SIGKILL、完整团队 J1/API3、macOS/Windows 双平台、N�
 
 隔离团队运行目录内的合成标记在 guardian 停止后及云到期时均保留。app 恢复并处理旧租约后，标记已被移除，检查发生在测试夹具清理前。完整团队数据的原目录保留仍待产品路径验证。两 host 退出 0，监听与合成数据已清理。独立复核接受真实 300 秒、4 次独立续租及旧 fence 拒绝证据，无 Critical 或 Important。本次固定证据只覆盖 MemoryStore 下 guardian 正常运行的真实 TTL 子项。系统 Keychain、supervisor 自身死亡、完整 A2/J1/API3、原生平台和正式票继续开放。
 
+### launchd 托管候选的真实 TTL 与双 worker 复验
+
+固定 app `dee59b76170e6005d88e65f9cffb9fb3d0d4f5ce`、生产方证据 `062c1c3194e3efe5275da1c7088564764def9164`、server `be6058ed200b85ec910df7d820bf5c8ba16241da`。两端使用独立 Git 归档，debug 宿主 SHA-256 为 `ed2dc5c88077dee7c5139cc9970a19cb152d1a2736b7b24afa4531efd642cc34`，从系统内置卷运行逐字节相同的副本。沿用独立包 tarball 和 macOS arm64 的品牌 M152 build 0（`152.0.7977.140`）。隔离 MemoryStore 宿主的真实握手仍为 API2、无团队 capability，常规包协商拒绝团队 v2。以下为真实 REST/CDP 的 scoped 局部预览。
+
+[macOS 见证器](../../test/real-app/macos-launchd-witness.mjs)按浏览器 PGID 定位当前用户 GUI 域的实际 launchd job，校验运行状态、job PID、固定 app 可执行路径及 transport 角色。原生工具核对 launchd 直属 guardian、app 直属 transport、guardian 直属浏览器、内核可执行路径和 CDP 枚举成员的 PGID。停止后要求 job 消失且该进程组排空。
+
+真实租约 TTL 为 300 秒、续租间隔为 60 秒。Worker 读取实际 Unix 秒，驱动未调用时钟控制。只暂停目标 app，guardian 正常运行，独立实例完成 4 次续租并保持 CDP。目标 CDP 在首次租约请求后 293.774 秒拒连，约早于云截止 6.336 秒，launchd job 消失且进程组约早于云截止 6.321 秒排空。目标到期后恢复，旧 release 返回 409 `team_lease_lost`，旧 claim 与同 attempt replay 返回 409，原 run 仍只有一条实际 usage。后继获得更高 fence 及不同的 lease、instance 和 claim。隔离运行目录及合成标记在暂停时到期、恢复后以及后继停止后均保留。驱动核对原目录和标记的设备号及 inode，并对照标记字节，检查均先于夹具清理。
+
+后继和独立实例的在线 stop 请求到观察到 operation 完成分别为 323/318 ms，release 均返回 204。两次在线 release 的 26/27 ms 和过期 release 的 33 ms 仅覆盖 `harness.worker.fetch` 及响应副本处理。该轮完整 stop 到 operation 完成的测量支持 2 秒收尾边界。
+
+另用固定同一 app/server 运行一轮同组双 worker 正例。两个 start 的请求交叠约 860 ms，原 attempt replay 交叠约 73 ms，均为 200/200，context 和两项 generation 保持一致。两个真实品牌浏览器同时运行，CDP 各列出 7 个进程。Playwright 退出 0，按实际 start 核对两条 usage、4 条 signals 与 4 项本地附件，两组 claim 保持独立，最终两组浏览器退出且 launchd job 和进程组排空。空档案停止维持 `team_state_unsupported` 门禁。
+
+两个验收驱动退出 0，宿主、Worker 监听和合成数据已清理。固定日志、构建输入和驱动归档随协调证据 manifest 交付。此阶段覆盖 macOS launchd 下的正常 guardian、真实 TTL 及一次双槽正例。guardian 强杀和双死采用生产方的单独证据。完整 A2/J1/API3、团队同步、Windows 原生 Job、N−1、系统 Keychain、桌面 GUI 和正式票继续开放。
+
 ### 重跑与生产方输入
 
-[验收驱动](../../test/real-app/verify.mjs)接受运行中的真实 app 发现目录、真实品牌内核二进制和两份专用档案。个人报告从 app SQLite 只读核对，需要标准 Python 3。安装包验收可将同一 `test/real-app` 目录放入独立消费者并运行同一条命令。浏览器验收要求调用方提供自己启动的隔离 app PID 和进程见证工具。macOS 工具只核对 CDP 给出的隔离宿主浏览器。旧宿主用直属进程模式，新宿主用 `--supervisor` 核对固定宿主二进制与两级归属。附件编排器以 `--supervised` 选择新模式。其他平台的等价工具接收宿主和两个浏览器 PID，确认两者同时存活且归属该宿主，再以 NUL 分隔依次返回 PID、真实可执行路径、PID、真实可执行路径及终止符。
+[验收驱动](../../test/real-app/verify.mjs)接受运行中的真实 app 发现目录、真实品牌内核二进制和两份专用档案。个人报告从 app SQLite 只读核对，需要标准 Python 3。安装包验收可将同一 `test/real-app` 目录放入独立消费者并运行同一条命令。浏览器验收要求调用方提供自己启动的隔离 app PID 和进程见证工具。macOS 工具只核对 CDP 给出的隔离宿主浏览器。直属模式用于旧宿主，`--supervisor` 用于核对独立 session supervisor 的两级归属，`--launchd` 由托管候选的局部预览驱动使用。附件编排器以 `--supervised` 选择独立 session supervisor 模式。其他平台的等价工具接收宿主和两个浏览器 PID，确认两者同时存活且归属该宿主，再以 NUL 分隔依次返回 PID、真实可执行路径、PID、真实可执行路径及终止符。
 
 ```sh
 cc -Wall -Wextra -Werror test/real-app/macos-process-witness.c -o "$AGILELYNX_J1_WITNESS"
