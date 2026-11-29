@@ -144,6 +144,16 @@ node test/real-app/team-attachments/run-fixture.mjs \
 
 supervisor 自身 SIGKILL、完整团队 J1/API3、macOS/Windows 双平台、N−1 和原生 GUI 继续开放。后续复验等待安全 supervisor 与完整状态的固定候选。
 
+### 原始 300 秒团队租约复验
+
+固定 app `5d71f043cdeae629a97b7a6204cab6b22a48ddd8`、server `be6058ed200b85ec910df7d820bf5c8ba16241da` 和原独立 tarball。app 从 Git 归档隔离构建，debug 宿主 SHA-256 `ffc4259953fd505e569855ce434618e54956bbc3b573bb992d99116c52a75913`。两套 macOS arm64 MemoryStore 宿主各启动一个真实品牌 M152，见证器核对固定 app、guardian 和浏览器的进程归属。握手为 API2，常规协商仍拒团队 v2。固定 Worker 使用原 fixture 的注入入口读取实际 Unix 秒，未调用时钟控制，租约 TTL 与续租间隔仍为 300/60 秒。
+
+只暂停目标 app，guardian 和独立团队宿主继续运行。目标无续约，独立实例完成 4 次续约并保持 CDP 可用。目标 CDP 在首次租约请求后 293.486 秒拒连，浏览器已回收，比原云到期点早 6.646 秒，符合 guardian 的提前停止预算与云到期后最多 5 秒的边界。原云截止未移动，暂停期间未发生 release。
+
+恢复同一目标宿主后，旧 release 返回 409 `team_lease_lost`，HTTP 用时 32 ms。旧 claim 和同 attempt replay 均返回 409，旧 run 保留唯一使用记录。后继获得更高 fence、不同 instance 与 claim，独立实例继续存活。另行对两个在线实例正常停止，本地 CDP 拒连在 124/63 ms 内，云 release 均为 204，HTTP 用时 15/17 ms，观察到停止后的操作完成用时 63/128 ms，均在单独的 2 秒预算内。
+
+隔离团队运行目录内的合成标记在 guardian 停止后及云到期时均保留。app 恢复并处理旧租约后，标记已被移除，检查发生在测试夹具清理前。完整团队数据的原目录保留仍待产品路径验证。两 host 退出 0，监听与合成数据已清理。此结果仅覆盖 guardian 正常运行的真实 TTL 独立子项，supervisor 自身强退、完整 A2/J1/API3、原生平台和正式票继续开放。
+
 ### 重跑与生产方输入
 
 [验收驱动](../../test/real-app/verify.mjs)接受运行中的真实 app 发现目录、真实品牌内核二进制和两份专用档案。个人报告从 app SQLite 只读核对，需要标准 Python 3。安装包验收可将同一 `test/real-app` 目录放入独立消费者并运行同一条命令。浏览器验收要求调用方提供自己启动的隔离 app PID 和进程见证工具。macOS 工具只核对 CDP 给出的隔离宿主浏览器。旧宿主用直属进程模式，新宿主用 `--supervisor` 核对固定宿主二进制与两级归属。附件编排器以 `--supervised` 选择新模式。其他平台的等价工具接收宿主和两个浏览器 PID，确认两者同时存活且归属该宿主，再以 NUL 分隔依次返回 PID、真实可执行路径、PID、真实可执行路径及终止符。
