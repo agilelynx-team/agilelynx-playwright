@@ -82,7 +82,7 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
       const configDir = configFile ? dirname(configFile) : process.cwd();
       let session: WorkerSession;
       try {
-        session = await openWorkerSession(agilelynx, workerInfo.parallelIndex, configDir, headless, workerInfo.project.name);
+        session = await openWorkerSession(agilelynx, workerInfo.parallelIndex, configDir, headless, workerInfo.project.name, workerInfo.workerIndex);
       } catch (e) {
         warnHint(e);
         throw e;

@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { NewRun, ProfileItem, RunPatch, Signal, StartBody, StartResult, StorageState } from './client.js';
 import { isUuid, type EnvSpecV2 } from './env-spec.js';
 import { AgilelynxError, errorFromBody, hintFor } from './errors.js';
+import { CaptureLaunchNotSent, type CaptureLaunch, type FailureCaptureClient } from './failure-capture.js';
 import { parseProfileAccess } from './profile-access.js';
 
 export interface AccountContext {
@@ -86,6 +87,11 @@ function checkedStart(raw: unknown, profileId: string): ScopedStart {
   return x as ScopedStart;
 }
 
+function ordinaryStart(value: ScopedStart): ScopedStart {
+  const { failureCapture: _removed, ...ordinary } = value as ScopedStart & { failureCapture?: unknown };
+  return ordinary;
+}
+
 const claimBody = (claim: Claim): Record<'instanceId' | 'claimId', string> => ({
   instanceId: claim.instanceId, claimId: claim.claimId,
 });
@@ -148,36 +154,58 @@ export class ScopedClient {
     return access;
   }
 
-  async start(id: string, body: StartBody, binding?: RunBinding): Promise<ScopedStart> {
-    const attemptId = randomUUID();
+  async start(id: string, body: StartBody, binding?: RunBinding,
+    capture?: { client: FailureCaptureClient; launch: CaptureLaunch; deadline: number }): Promise<ScopedStart> {
+    const attemptId = capture?.launch.launchId ?? randomUUID();
     const path = this.#profile(id);
     const attempt = `${path}/attempts/${attemptId}`;
+    // Leave room for the existing lookup and cancellation of a POST whose result is unknown.
+    const reserve = capture ? Math.min(5_000, Math.max(0, capture.deadline - performance.now()) / 3) : 0;
+    let ordinaryRecovery = false;
+    const recover = async <T>(method: string): Promise<T> => {
+      if (!capture) return this.request<T>(method, attempt);
+      const deadline = capture.deadline - (method === 'GET' ? reserve : 0);
+      if (capture.client.active()) {
+        try {
+          return await capture.client.launchRequest<T>(method, attempt, undefined, deadline);
+        } catch (error) {
+          if (capture.client.active()) throw error;
+        }
+      }
+      const remaining = Math.ceil(deadline - performance.now());
+      if (remaining <= 0) throw new AgilelynxError('app_timeout', '未能确认当前 Profile 的启动结果', hintFor('app_timeout'));
+      ordinaryRecovery = true;
+      return this.request<T>(method, attempt, undefined, remaining);
+    };
+    const request = { ...body, attemptId, ...(binding ?? { runId: null, project: null, parallelIndex: null }) };
     let raw: unknown;
     try {
-      raw = await this.request('POST', `${path}/start`, {
-        ...body, attemptId, ...(binding ?? { runId: null, project: null, parallelIndex: null }),
-      }, this.startTimeoutMs);
+      raw = capture ? await capture.client.launchRequest('POST', `${path}/start`,
+        { ...request, failureCapture: capture.launch }, capture.deadline - 2 * reserve)
+        : await this.request('POST', `${path}/start`, request, this.startTimeoutMs);
     } catch (error) {
+      if (error instanceof CaptureLaunchNotSent) return ordinaryStart(await this.start(id, body, binding));
       if (!(error instanceof AgilelynxError) || !['app_timeout', 'app_not_running'].includes(error.code)) throw error;
       let recovered: Attempt;
       try {
-        recovered = await this.request('GET', attempt);
+        recovered = await recover('GET');
       } catch (lookupError) {
         if (lookupError instanceof AgilelynxError && lookupError.code === 'local_scope_changed') throw lookupError;
-        await this.request('DELETE', attempt).catch(() => {});
+        await recover('DELETE').catch(() => {});
         throw error;
       }
       if (recovered?.status === 'failed') throw errorFromBody({ error: recovered.error }, 409);
       if (recovered?.status !== 'started') {
-        if (recovered?.status !== 'cancelled') await this.request('DELETE', attempt).catch(() => {});
+        if (recovered?.status !== 'cancelled') await recover('DELETE').catch(() => {});
         throw error;
       }
       raw = recovered.result;
     }
     try {
-      return checkedStart(raw, id);
+      const started = checkedStart(raw, id);
+      return ordinaryRecovery ? ordinaryStart(started) : started;
     } catch (error) {
-      await this.request('DELETE', attempt).catch(() => {});
+      await recover('DELETE').catch(() => {});
       throw error;
     }
   }

@@ -6,6 +6,7 @@ export default defineConfig<AgilelynxOptions>({
   testMatch: 'failure.spec.ts',
   fullyParallel: true,
   retries: 1,
+  projects: process.env.M3_WIRE ? [{ name: 'capture' }] : undefined,
   reporter: [['json'], ['./order-reporter.ts'], ['../../../../src/reporter.ts']],
   use: { agilelynx: { envSpec: process.env.AGILELYNX_ENV!, headless: true, trace: 'off' } },
 });

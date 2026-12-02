@@ -1,6 +1,7 @@
 import { readDiscovery } from './discovery.js';
 import { AgilelynxError, errorFromBody, hintFor } from './errors.js';
 import type { ScenarioSpec } from './env-spec.js';
+import { captureForClient, FailureCaptureClient, type CaptureRunState } from './failure-capture.js';
 import { parseProfileAccess, type ProfileAccessStatus } from './profile-access.js';
 import { parseAccountContext, ScopedClient, scopeChanged, type AccountContext } from './scoped-client.js';
 export type { ProfileAccessStatus, ProfileAccessItem, ProfileAccessLimit } from './profile-access.js';
@@ -201,6 +202,17 @@ export class AppClient {
   }
 
   get apiVersion(): number { return this.#apiVersion; }
+
+  [captureForClient](state: CaptureRunState, scope?: ScopedClient, expectedStamp?: string,
+    deadline = performance.now() + 5_000): Promise<FailureCaptureClient | undefined> {
+    if (scope?.groupId !== undefined || (this.#apiVersion >= 3 && (!scope || !this.#context)) ||
+        (this.#apiVersion < 3 && scope)) return Promise.resolve(undefined);
+    const locator = { port: this.#port, token: this.#token };
+    if (!scope) return FailureCaptureClient.open(this.#dir, state, locator, deadline, undefined, expectedStamp);
+    return this.#context!.then((context) => scope.contextId === context.accountContextId &&
+      scope.workspaceId === context.personalWorkspaceId
+      ? FailureCaptureClient.open(this.#dir, state, locator, deadline, context) : undefined);
+  }
 
   toJSON(): Record<string, never> {
     return {};

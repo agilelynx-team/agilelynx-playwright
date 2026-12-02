@@ -38,12 +38,12 @@ const notRunning = (why: string): AgilelynxError =>
   new AgilelynxError('app_not_running', `未找到运行中的 Agilelynx 应用（${why}）`, hintFor('app_not_running'));
 
 /** Read api_port / api_token; any missing or invalid file -> app_not_running. */
-export async function readDiscovery(dir: string): Promise<{ port: number; token: string }> {
+export async function readDiscovery(dir: string, signal?: AbortSignal): Promise<{ port: number; token: string }> {
   let portText: string;
   let token: string;
   try {
-    portText = (await readFile(join(dir, 'api_port'), 'utf8')).trim();
-    token = (await readFile(join(dir, 'api_token'), 'utf8')).trim();
+    portText = (await readFile(join(dir, 'api_port'), { encoding: 'utf8', signal })).trim();
+    token = (await readFile(join(dir, 'api_token'), { encoding: 'utf8', signal })).trim();
   } catch {
     throw notRunning('发现文件不存在');
   }

@@ -9,6 +9,8 @@ import { isUuid, loadEnvSpec, type EnvSpecV2, type ScenarioSpec } from './env-sp
 import { AgilelynxError } from './errors.js';
 import type { MetaBody } from './meta.js';
 import { createReporterBridge, envSpecDigest, type ReporterRunBinding } from './run-binding.js';
+import { CAPTURE_ASSOCIATION_MS, CAPTURE_REF_NAME, captureForClient, isCaptureId, isCaptureLabel, readCaptureRef,
+  type CaptureAuthorization, type CaptureRef, type FailureCaptureClient } from './failure-capture.js';
 import type { AttachmentApproval, AttachmentRegistration, ScopedClient, TeamRun, TeamSignal } from './scoped-client.js';
 import { warn } from './session.js';
 
@@ -29,8 +31,9 @@ type RegisteredRun = {
   approvals: AttachmentApproval[];
   nextSeq: number;
   accepting: boolean;
+  capture?: { client: FailureCaptureClient; authorization: CaptureAuthorization };
 };
-type PendingSignal = { run: RegisteredRun; signal: Signal | TeamSignal; registrations: AttachmentRegistration[] };
+type PendingSignal = { run: RegisteredRun; signal: Signal | TeamSignal; registrations: AttachmentRegistration[]; capture?: CaptureRef };
 
 export interface ReporterOptions {
   /** Signals buffered before a flush (default 50). */
@@ -142,6 +145,8 @@ export default class AgilelynxReporter implements Reporter {
   #buf: PendingSignal[] = [];
   #timer: NodeJS.Timeout | undefined;
   #chain: Promise<void> = Promise.resolve();
+  #captureChain: Promise<void> = Promise.resolve();
+  #endDeadline = Infinity;
   #postWarned = false;
   #bindingWarned = false;
   #bridge: ReturnType<typeof createReporterBridge> | undefined;
@@ -159,6 +164,9 @@ export default class AgilelynxReporter implements Reporter {
   }
 
   async onBegin(config: FullConfig, suite: Suite): Promise<void> {
+    const grantId = process.env.AGILELYNX_FAILURE_CAPTURE_GRANT;
+    delete process.env.AGILELYNX_FAILURE_CAPTURE_GRANT;
+    const captureDeadline = performance.now() + CAPTURE_ASSOCIATION_MS;
     this.#clearBindings();
     this.#registered.clear();
     this.#metaSeen.clear();
@@ -166,10 +174,13 @@ export default class AgilelynxReporter implements Reporter {
     this.#bindingWarned = false;
     this.#suite = suite;
     this.#rootDir = config.rootDir;
+    this.#endDeadline = Infinity;
+    this.#captureChain = Promise.resolve();
     let bridge: ReturnType<typeof createReporterBridge> | undefined;
     const bindings: ReporterRunBinding[] = [];
+    let captureTarget: { client: AppClient; run: RegisteredRun; projects: ProjectInput[] } | undefined;
     try {
-      if (this.#useBridge) this.#bridge = bridge = createReporterBridge();
+      if (this.#useBridge) this.#bridge = bridge = createReporterBridge(isCaptureId(grantId));
       const projects: ProjectInput[] = [];
       // config.projects lists every configured project; the root suite holds only those being run (--project).
       const running = new Set(suite.suites.map((s) => s.project()?.name));
@@ -190,13 +201,17 @@ export default class AgilelynxReporter implements Reporter {
       const first = projects[0];
       if (!first) return;
       const firstClient = await this.#connect(first.dir);
+      const captureEligible = bridge?.captureState && firstClient instanceof AppClient &&
+        projects.every((p) => p.spec.version === 1 && p.dir === first.dir) &&
+        new Set(projects.map((p) => p.name)).size === projects.length;
       const payload = {
         workers: config.workers,
         playwrightVersion: config.version,
         packageVersion: readPackageVersion(),
       };
       if ((!(firstClient instanceof AppClient) || firstClient.apiVersion < 3) && projects.every((p) => p.spec.version === 1)) {
-        await this.#registerLegacy(firstClient, projects, payload);
+        const run = await this.#registerLegacy(firstClient, projects, payload);
+        if (captureEligible) captureTarget = { client: firstClient, run, projects };
         return;
       }
       const byDir = groupBy(projects, (p) => p.dir);
@@ -226,6 +241,9 @@ export default class AgilelynxReporter implements Reporter {
               const run: RegisteredRun = {
                 id, client: scope, scope, team: spec.version === 2, approvals: approvedRoots, nextSeq: 0, accepting: true,
               };
+              if (captureEligible && scoped.length === projects.length && spec.version === 1) {
+                captureTarget = { client, run, projects };
+              }
               for (const p of scoped) {
                 this.#registered.set(p.name, run);
                 bindings.push({ project: p.name, appDataDir: dir, envSpecDigest: p.digest, contextId: scope.contextId, runId: id });
@@ -242,6 +260,8 @@ export default class AgilelynxReporter implements Reporter {
       warn(`未登记本次运行：${errText(e)}`);
     } finally {
       try {
+        if (captureTarget && isCaptureId(grantId) && bridge?.captureState)
+          await this.#authorizeCapture(captureTarget, grantId, bridge.captureState, captureDeadline, bindings);
         bridge?.publish(bindings);
       } catch (error) {
         warn(`未传递本次运行关联：${errText(error)}`);
@@ -249,10 +269,29 @@ export default class AgilelynxReporter implements Reporter {
     }
   }
 
-  async #registerLegacy(client: RunClient, projects: ProjectInput[], payload: Omit<NewRun, 'projects'>): Promise<void> {
+  async #authorizeCapture(target: { client: AppClient; run: RegisteredRun; projects: ProjectInput[] }, grantId: string,
+    state: NonNullable<ReturnType<typeof createReporterBridge>['captureState']>, deadline: number,
+    bindings: ReporterRunBinding[]): Promise<void> {
+    const { client, run, projects } = target;
+    const eligible = projects.filter(({ name }) => isCaptureLabel(name));
+    if (!eligible.length || performance.now() >= deadline) return;
+    const capture = await client[captureForClient](state, run.scope, undefined, deadline);
+    const authorization = await capture?.authorize(run.id, grantId, deadline);
+    if (!capture || !authorization || performance.now() >= deadline || !run.accepting) return;
+    run.capture = { client: capture, authorization };
+    for (const { name, dir, digest } of eligible) {
+      const value = { grant: { runId: run.id, project: name, authorization }, discoveryStamp: capture.discoveryStamp };
+      const existing = bindings.find((binding) => binding.project === name);
+      if (existing) existing.capture = value;
+      else bindings.push({ project: name, appDataDir: dir, envSpecDigest: digest, contextId: null, runId: run.id, capture: value });
+    }
+  }
+
+  async #registerLegacy(client: RunClient, projects: ProjectInput[], payload: Omit<NewRun, 'projects'>): Promise<RegisteredRun> {
     const id = await client.createRun({ ...payload, projects: projects.map(personalProject) });
     const run: RegisteredRun = { id, client, team: false, approvals: [], nextSeq: 0, accepting: true };
     for (const p of projects) this.#registered.set(p.name, run);
+    return run;
   }
 
   #clearBindings(): void {
@@ -285,8 +324,9 @@ export default class AgilelynxReporter implements Reporter {
       this.#enqueue(run, () => run.client.patchRun(run.id, { projects: [entry] }), '补报内核信息失败');
     }
     const message = result.error?.message;
+    const capture = this.#readCapture(run, project, test, result);
     const attachments = result.attachments
-      .filter((a) => a.name !== 'agilelynx-meta' && a.path)
+      .filter((a) => a.name !== 'agilelynx-meta' && a.name !== CAPTURE_REF_NAME && a.path)
       .map((a) => ({ name: a.name, path: a.path!, contentType: a.contentType }));
     const file = relative(this.#rootDir, test.location.file).split('\\').join('/');
     const common: Omit<Signal, 'attachments'> = {
@@ -317,7 +357,7 @@ export default class AgilelynxReporter implements Reporter {
         return { attachmentId, name: name || 'attachment', mediaType: contentType || 'application/octet-stream' };
       }),
     } : { ...common, attachments };
-    this.#buf.push({ run, signal, registrations });
+    this.#buf.push({ run, signal, registrations, capture });
     if (this.#buf.length >= this.#flushCount) this.#flush();
     else if (!this.#timer) {
       this.#timer = setTimeout(() => this.#flush(), this.#flushMs);
@@ -325,9 +365,23 @@ export default class AgilelynxReporter implements Reporter {
     }
   }
 
+  #readCapture(run: RegisteredRun, project: string, test: TestCase, result: TestResult): CaptureRef | undefined {
+    if (!run.capture?.client.active()) return undefined;
+    const ref = readCaptureRef(result.attachments);
+    if (!ref || ref.runId !== run.id || ref.captureId !== run.capture.authorization.captureId) return undefined;
+    const attempt = ref.attempt;
+    if (attempt.project !== project || attempt.testId !== test.id || attempt.retry !== result.retry ||
+        attempt.parallelIndex !== result.parallelIndex || attempt.workerIndex !== result.workerIndex ||
+        attempt.status !== result.status || attempt.expectedStatus !== test.expectedStatus) return undefined;
+    return ref;
+  }
+
   async onEnd(result: FullResult): Promise<undefined> {
-    this.#clearBindings();
-    if (this.#registered.size === 0) return undefined;
+    this.#endDeadline = performance.now() + this.#endMs;
+    if (this.#registered.size === 0) {
+      this.#clearBindings();
+      return undefined;
+    }
     this.#flush();
     const totalsByRun = new Map([...new Set(this.#registered.values())].map((run) => [
       run, { passed: 0, failed: 0, flaky: 0, skipped: 0 },
@@ -350,16 +404,22 @@ export default class AgilelynxReporter implements Reporter {
     }
     let timer: NodeJS.Timeout | undefined;
     const timedOut = new Promise<'timeout'>((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), this.#endMs);
+      timer = setTimeout(() => resolve('timeout'), Math.max(0, this.#endDeadline - performance.now()));
       timer.unref();
     });
+    let reportDone = false;
+    const all = this.#chain.then(() => {
+      reportDone = true;
+      return this.#captureChain;
+    });
     try {
-      if ((await Promise.race([this.#chain.then(() => 'done' as const), timedOut])) === 'timeout') {
+      if ((await Promise.race([all.then(() => 'done' as const), timedOut])) === 'timeout' && !reportDone) {
         warn(`向应用补报运行结果超过 ${this.#endMs} ms，已放弃`);
       }
     } finally {
       clearTimeout(timer);
       for (const run of totalsByRun.keys()) run.accepting = false;
+      this.#clearBindings();
     }
     return undefined;
   }
@@ -371,19 +431,24 @@ export default class AgilelynxReporter implements Reporter {
     const batch = this.#buf;
     this.#buf = [];
     for (const [run, entries] of groupBy(batch, (entry) => entry.run)) {
-      const bySeq = new Map(entries.map((entry) => [entry.signal.seq, entry.registrations]));
+      const bySeq = new Map(entries.map((entry) => [entry.signal.seq, entry]));
       for (const chunk of chunkSignals(entries.map((entry) => entry.signal), run.team ? FLUSH_COUNT : MAX_BATCH)) {
         this.#enqueue(run, async () => {
-          if (!run.scope) {
-            await run.client.postSignals(run.id, chunk as Signal[]);
-            return;
-          }
-          await run.scope.postSignals(run.id, chunk);
+          if (!run.scope) await run.client.postSignals(run.id, chunk as Signal[]);
+          else await run.scope.postSignals(run.id, chunk);
           for (const signal of chunk) {
-            for (const attachment of bySeq.get(signal.seq) ?? []) {
+            const entry = bySeq.get(signal.seq);
+            if (entry?.capture && run.capture && run.accepting) {
+              const client = run.capture.client;
+              const ref = entry.capture;
+              this.#captureChain = this.#captureChain.then(async () => {
+                if (run.accepting) await client.bind(ref, signal.seq, this.#endDeadline);
+              });
+            }
+            for (const attachment of entry?.registrations ?? []) {
               if (!run.accepting) return;
               try {
-                await run.scope.registerAttachment(run.id, attachment);
+                await run.scope!.registerAttachment(run.id, attachment);
               } catch (error) {
                 warn(`登记测试附件失败：${errText(error)}`);
               }

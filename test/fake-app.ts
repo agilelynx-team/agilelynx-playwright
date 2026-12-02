@@ -26,6 +26,7 @@ export interface FakeAppOptions {
   kernels?: KernelItem[];
   /** Skip writing discovery files (for "app not running" cases). */
   noDiscovery?: boolean;
+  runId?: (sequence: number) => string;
 }
 
 interface Override {
@@ -63,6 +64,8 @@ export interface FakeApp {
     body?: unknown,
     opts?: { times?: number },
   ): void;
+  intercept(method: string, pathPattern: string | RegExp,
+    handle: (request: Req, response: ServerResponse) => void): void;
   /** Intercept one authenticated request (or the public status handshake) and let the test reply. */
   holdResponse(method: string, pathPattern: string | RegExp): Promise<HeldResponse>;
   clearOverrides(): void;
@@ -153,7 +156,8 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
       });
     }
     if (method === 'POST' && path === '/runs') {
-      const id = `run-${++runSeq}`;
+      runSeq += 1;
+      const id = opts.runId?.(runSeq) ?? `run-${runSeq}`;
       runs.set(id, { id, body, patches: [], signals: new Map() });
       return send(res, 201, { id });
     }
@@ -258,6 +262,9 @@ export async function startFakeApp(opts: FakeAppOptions = {}): Promise<FakeApp> 
         method: method.toUpperCase(), pathPattern, times: o?.times ?? Infinity,
         handle: (_req, res) => send(res, status, body),
       });
+    },
+    intercept(method, pathPattern, handle) {
+      overrides.unshift({ method: method.toUpperCase(), pathPattern, times: Infinity, handle });
     },
     holdResponse(method, pathPattern) {
       return new Promise((resolve) => {
