@@ -80,3 +80,11 @@ Task 10 个人 dev 票断网子项通过。App 固定实现 `67721055d5be6a27ef0
 复跑入口为 [包侧验收驱动](../../test/real-app/dev-issuer/run-fixture.mjs)。从固定 server 归档安装锁定依赖，从固定 app 归档以 `test-util,dev-seed` 构建 debug 宿主。将 `test/real-app/dev-issuer` 放在独立 tarball 消费者内，编译[进程见证器](../../test/real-app/macos-process-witness.c)。以 Node 22 启动驱动，传入固定 `--server-dir`、`--app-bin`、`--kernel`、`--witness`、`--consumer-node` 与 `--playwright-cli` 绝对路径，分别运行 `--mode disconnect --ttl 40` 和 `--mode unavailable --ttl 40`。只向 issuer 子进程传递 `AGILELYNX_DEV_ISSUER_SEED_FILE` 的既有 dev 文件路径。证据保留两端计数、公开时钟元数据及断言结果。300 秒团队租约、official、完整 K1 和生产仍按各自证据验收。
 
 盘点的同品牌开发产物均为 M152，两个匹配路径的可执行字节相同。Task 10 双版本仍需 app/内核责任方交付独立的同品牌 N−1。Windows 真应用链需要 Windows runner、对应品牌产物与固定宿主。正式票、系统钥匙串、原生报告 GUI 和正式消费者示例由 app 按原验收表记录。完整团队 J1 另等 A3/A4 固定候选及完整 API3 capability。
+
+## 2026-12-02 · API2 续票定向消费
+
+固定 `agilelynx-app` `5c8469374f0eb815ddbc61ae19381c65de0fe658`。生产方入口为 `docs/cross-repo/api2-renewal-vectors.md`，同目录 JSON 的 14 条实测响应 SHA-256 为 `84cff99649aff16711b11de4f5c5a6551f30043b2b00efba80f9d9af22c6aff5`。从独立 Git 归档用 `test-util,dev-seed` 重跑 `api_renewal_vectors`（1 项）与 `guard_routes`（8 项）。真实 API2 路由与回环合成 issuer 重新生成完全相同的响应。隔离时钟和请求门闩覆盖回拨、同库重开、到期不复活，以及验码完成后旧 issuer 401 晚到。生产方测试核实两次退避期间 issuer 只有首个请求，退避期结束或新账号取票才发后继请求。测试止于取票阶段。
+
+沿用 `ce7e28d` 的同一 tarball，核对 36 个安装文件，在 macOS arm64 / Node `20.19.0` / Playwright `1.64.0` 验证。真路由上的安装包 `doctor` 验码前退出 1 并提示注册，验码和迟到 401 后退出 0，无注册提示。回环回放逐条送出 14 份原始响应，`AppClient` 一次请求读入每条向量，看到 `retryAt=30300`、到期后字段缺省、验码后 `needsRegistration=false` 且旧响应未覆盖。已核对 503 的「300 秒后重试」和「1 秒后重试」提示。安装包 Playwright fixture 回放 `502 / ticket_unavailable / other` 时，即使配置允许 fallback，也只发一次 start，显示通用提示，退出 1 且未进入测试体。
+
+复跑时在固定 app 归档中令 `AGILELYNX_RENEWAL_NODE` 指向 Node `20.19.0`，`AGILELYNX_RENEWAL_DOCTOR_CLI` 指向独立安装的 `dist/cli.js`，运行 `cargo test --locked --features test-util,dev-seed --test api_renewal_vectors --test guard_routes`。将[回放驱动](../../test/real-app/api2-renewal-vectors.mjs)复制到独立消费者根目录，用该 Node 运行，传入 app 归档中的向量文件与上列 SHA-256。回放使用向量原始 body。包的 API2 类型、提示和运行时代码沿用现有实现。旧格式 429/503 迁移、原生凭据或 GUI，以及 official / Windows 不在这 14 条消费向量内。
