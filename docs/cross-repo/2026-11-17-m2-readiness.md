@@ -98,3 +98,12 @@ Task 10 个人 dev 票断网子项通过。App 固定实现 `67721055d5be6a27ef0
 worker fixture 的外层计时由 240 秒调整为 290 秒，为一次 `freshStorage` 基线 GET 增加 50 秒。普通 REST 仍为 50 秒，start 仍为 75 秒，start 重试截止计算仍按原预算。定向回归检查 GET 失败保留原错误并等一次 stop，CLI PUT 超时退出 1、停止 Profile 且无保存成功输出。这项外层余量用于基线读取消费，独立于 app 的 35 秒凭据读取预算。
 
 [安装包的慢响应对照](../../test/real-app/baseline-worker-budget.mjs)使用合成本地 HTTP，经过 Playwright 实际 worker 计时。两版各发两次 start、一次基线 GET、一次 stop。旧包在 240.622 秒被 fixture 计时截断，stop 未完成，基线错误被覆盖。修订包在 244.671 秒完成 stop，保留 `keychain_timeout`，测试按预期退出 1，全程无 fallback。修订 tarball SHA-256 为 `ecf6995a373fb4440f31fcb7f4113b23a9d0cc4e3327a4884a67e1a291101640`。该对照覆盖慢启动后的明确业务错误与收尾，完整 API3 握手和系统钥匙串仍按原门禁验收。
+
+## 2026-12-02 · T5 实际语言消费
+
+固定 app `1609957a04afa115c4e5f1d5fecf4e59a5bdb0ae`、生产方证据 `4229cabf2a3f389e27ef486a0d32c0b9f849b6c6` 的 `demo/README.md`「T5 实际语言覆盖与撤销」、server `34f0edc4b3f31936f32294c03459b3a5907593b9`。使用 `fd4b3ae` tarball、Playwright `1.64.0`、macOS arm64 MemoryStore 和 Agilelynx dev M152 build 0 (`152.0.7977.140`)。个人 Playwright 用 Node `20.19.0`，编排和 Team scoped 探针用 Node `22.16.0`。两端源码从独立 Git 归档构建，launchd 宿主在系统卷执行同字节副本。首个文档请求由独立回环 HTTP 站点记录，Env Spec 无 `extraHttpHeaders`。
+
+- **真实个人 API2**。安装包的 Playwright fixture 分别在已有和缺少 `selected_languages` 的专用 Profile 上运行 `ja-JP → fr → 省略`。核对实际 start JSON 和页面 `navigator.language`、`navigator.languages`。首请求依次是 `ja-JP,ja;q=0.9`、`fr`、`en-GB,en;q=0.9`。省略恢复原请求语言。M152 会按恢复值重新生成缺少的选中语言。另在一次日语后只修改选中语言为 `de-DE,de`，下轮省略时保留改动，首请求 `de-DE,de;q=0.9`。8 次退出 0，均见证实际浏览器可执行路径、Profile 停止和 CDP 关闭。
+- **真实 Team scoped 预览**。安装包读取 v2 Env Spec 并构造 start 与页级设置，显式 scoped 客户端使用真实回环路由。握手仍是 API2 且无团队 capability，包的常规协商仍拒绝 v2。相同 Profile 的无覆盖对照、日语、法语、省略共 4 个独立实例与 claim，页面语言和首请求分别匹配 `zh-CN,zh;q=0.9`、`ja-JP,ja;q=0.9`、`fr`、`zh-CN,zh;q=0.9`。逐次确认 `team_state_unsupported` 的停止结果、CDP 关闭和 launchd job 排空。
+
+两套宿主、Worker、合成站点及私有运行目录均清理。复跑用[定向驱动](../../test/real-app/locale/verify.mjs)，将 `test/real-app/locale` 与同级 `macos-launchd-witness.mjs` 放入独立消费者。用 Node 22 运行，传入固定 `--app-bin`、`--server-dir`、`--kernel`、`--witness`、`--node` 和 `--playwright-cli` 绝对路径。包运行时代码和 schema 未变。证据范围限本机 dev 与 Team 预览，完整 A3/J1、Windows、official 及旧单字段记录的未知选中语言迁移继续开放。
