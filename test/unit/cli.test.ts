@@ -327,11 +327,15 @@ self.addEventListener('fetch', (e) => {
     expect(fake.baselines.size).toBe(0);
   });
 
-  it('stops the profile when saving fails after start', async () => {
-    fake.respond('PUT', '/profiles/:id/baseline', 502, { error: { code: 'profile_key_lost', message: '密钥丢失' } });
+  it.each([
+    [502, 'profile_key_lost'], [503, 'keychain_timeout'],
+  ])('stops the profile when saving fails after start (%s %s)', async (status, code) => {
+    fake.respond('PUT', '/profiles/:id/baseline', status, { error: { code, message: '基线保存失败' } });
     const r = run(['baseline', 'save', '--env', specPath, '--profile', 'qa-a', '--no-wait']);
     expect(await r.done).toBe(1);
-    expect(r.err()).toContain('profile_key_lost');
+    expect(r.err()).toContain(code);
+    expect(r.out()).not.toContain('已保存基线');
+    expect(calls().filter((call) => call === 'PUT /profiles/p-a/baseline')).toHaveLength(1);
     expect(calls().at(-1)).toBe('POST /profiles/p-a/stop');
   });
 

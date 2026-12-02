@@ -88,3 +88,13 @@ Task 10 个人 dev 票断网子项通过。App 固定实现 `67721055d5be6a27ef0
 沿用 `ce7e28d` 的同一 tarball，核对 36 个安装文件，在 macOS arm64 / Node `20.19.0` / Playwright `1.64.0` 验证。真路由上的安装包 `doctor` 验码前退出 1 并提示注册，验码和迟到 401 后退出 0，无注册提示。回环回放逐条送出 14 份原始响应，`AppClient` 一次请求读入每条向量，看到 `retryAt=30300`、到期后字段缺省、验码后 `needsRegistration=false` 且旧响应未覆盖。已核对 503 的「300 秒后重试」和「1 秒后重试」提示。安装包 Playwright fixture 回放 `502 / ticket_unavailable / other` 时，即使配置允许 fallback，也只发一次 start，显示通用提示，退出 1 且未进入测试体。
 
 复跑时在固定 app 归档中令 `AGILELYNX_RENEWAL_NODE` 指向 Node `20.19.0`，`AGILELYNX_RENEWAL_DOCTOR_CLI` 指向独立安装的 `dist/cli.js`，运行 `cargo test --locked --features test-util,dev-seed --test api_renewal_vectors --test guard_routes`。将[回放驱动](../../test/real-app/api2-renewal-vectors.mjs)复制到独立消费者根目录，用该 Node 运行，传入 app 归档中的向量文件与上列 SHA-256。回放使用向量原始 body。包的 API2 类型、提示和运行时代码沿用现有实现。旧格式 429/503 迁移、原生凭据或 GUI，以及 official / Windows 不在这 14 条消费向量内。
+
+## 2026-12-02 · 个人基线期限与 worker 收尾
+
+固定 `agilelynx-app` `fd906ba348301a0728275697cc88476065d53a80`。契约见该提交的 `docs/cross-repo/local-api-shape.md`「GET / PUT baseline」，文件事务与复跑入口见 `demo/README.md`「M2F-E」和「基线请求期限」。从 Git 归档重跑生产方基线定向测试，包含真实回环 REST、取消后不晚写和 35 秒墙钟用例。
+
+原 tarball 在 Node `20.19.0` 下消费固定 app 库的真实路由。四条 API2 / 个人 scoped GET、PUT 在 35.008–35.015 秒返回完整 `503 keychain_timeout`，无 `Retry-After`。两条提前取消的 API2 请求显示 `app_timeout`，另一档案同库 PUT 用时 11 ms。放行旧读取后原内容与 `savedAt` 一致。两路基线缺失为 `404 baseline_missing`，两路坏 PUT 和单键 claim 为 `400 invalid_request`。个人 scoped 使用直接预览传输，app 的真实握手保持 API2。包的正常 API3 客户端期限与 claim 编码另由合成测试核对。
+
+worker fixture 的外层计时由 240 秒调整为 290 秒，为一次 `freshStorage` 基线 GET 增加 50 秒。普通 REST 仍为 50 秒，start 仍为 75 秒，start 重试截止计算仍按原预算。定向回归检查 GET 失败保留原错误并等一次 stop，CLI PUT 超时退出 1、停止 Profile 且无保存成功输出。这项外层余量用于基线读取消费，独立于 app 的 35 秒凭据读取预算。
+
+[安装包的慢响应对照](../../test/real-app/baseline-worker-budget.mjs)使用合成本地 HTTP，经过 Playwright 实际 worker 计时。两版各发两次 start、一次基线 GET、一次 stop。旧包在 240.622 秒被 fixture 计时截断，stop 未完成，基线错误被覆盖。修订包在 244.671 秒完成 stop，保留 `keychain_timeout`，测试按预期退出 1，全程无 fallback。修订 tarball SHA-256 为 `ecf6995a373fb4440f31fcb7f4113b23a9d0cc4e3327a4884a67e1a291101640`。该对照覆盖慢启动后的明确业务错误与收尾，完整 API3 握手和系统钥匙串仍按原门禁验收。

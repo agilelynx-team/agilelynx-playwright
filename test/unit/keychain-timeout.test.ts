@@ -97,14 +97,36 @@ describe('start request timeout', () => {
     expect(REQUEST_TIMEOUT_MS).toBe(50_000);
   });
   it('the latest start end plus the cleanup stop fit in the worker setup timeout', () => {
-    // Starts begin only if they end before setupDeadline() = open + WORKER - REQUEST; the cleanup
-    // stop (<= REQUEST) then ends by open + WORKER. The longest honest sequence, start + keychain
-    // retry (2 * START), ends well before that deadline and is allowed.
+    // The baseline allowance must not let a start retry run later or spend the cleanup reserve.
     const t0 = 1_000_000;
-    expect(setupDeadline(t0) - t0).toBe(WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS - CONNECT_RESERVE_MS);
+    expect(setupDeadline(t0) - t0).toBe(170_000);
+    expect(setupDeadline(t0) - t0 + 2 * REQUEST_TIMEOUT_MS + CONNECT_RESERVE_MS)
+      .toBeLessThanOrEqual(WORKER_SETUP_TIMEOUT_MS);
     expect(2 * START_TIMEOUT_MS).toBeLessThanOrEqual(setupDeadline(t0) - t0);
     // start + keychain retry + cdpReady stop + second start would not fit: the guard refuses it.
     expect(2 * START_TIMEOUT_MS + REQUEST_TIMEOUT_MS + START_TIMEOUT_MS).toBeGreaterThan(setupDeadline(t0) - t0);
+  });
+
+  it('preserves a baseline keychain error after a start retry and waits for the one cleanup stop', async () => {
+    fake.respond('POST', '/profiles/:id/start', 503, KC, { times: 1 });
+    fake.respond('GET', '/profiles/:id/baseline', 503, KC);
+    const heldStop = fake.holdResponse('POST', '/profiles/:id/stop');
+    const dir = mkdtempSync(join(tmpdir(), 'agilelynx-kc-baseline-'));
+    try {
+      writeFileSync(join(dir, 'env.json'), JSON.stringify({ version: 1, name: 'kc', kernelMajor: 152, profiles: ['qa-a'] }));
+      let settled = false;
+      const result = openWorkerSession({ envSpec: 'env.json', fallback: 'playwright', freshStorage: true, appDataDir: fake.dir },
+        0, dir).catch((error: unknown) => { settled = true; return error; });
+      const stop = await heldStop;
+      expect(settled).toBe(false);
+      stop.reply(204);
+      expect(await result).toMatchObject({ code: 'keychain_timeout', message: '读取档案密钥超时', hint: HINT });
+      expect(fake.requests.filter(({ path }) => path.startsWith('/profiles/p-a/')).map(({ method, path }) => [method, path]))
+        .toEqual([['POST', '/profiles/p-a/start'], ['POST', '/profiles/p-a/start'],
+          ['GET', '/profiles/p-a/baseline'], ['POST', '/profiles/p-a/stop']]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('a retry that cannot finish before the deadline is skipped; stop is still sent', async () => {

@@ -50,11 +50,10 @@ export interface WorkerSession {
   close(): Promise<void>;
 }
 
-/**
- * Timeout of the worker fixture that opens the session (index.ts). It covers two `start` requests
- * (START_TIMEOUT_MS each: a keychain_timeout retry), one `stop`, and connectOverCDP, with margin.
- */
-export const WORKER_SETUP_TIMEOUT_MS = 240_000;
+const WORKER_START_AND_CLEANUP_MS = 240_000;
+
+/** The worker fixture also needs time for one optional freshStorage baseline GET after start. */
+export const WORKER_SETUP_TIMEOUT_MS = WORKER_START_AND_CLEANUP_MS + REQUEST_TIMEOUT_MS;
 
 /**
  * Codes that mean "no usable app or kernel here", the only ones `fallback: 'playwright'` covers
@@ -145,12 +144,11 @@ const isKeychainTimeout = (e: unknown): boolean => e instanceof AgilelynxError &
 export const CONNECT_RESERVE_MS = 20_000;
 
 /**
- * Latest moment a retry or extra `start` may begin, computed once per open: the setup timeout
- * minus one request timeout (the cleanup `stop`) minus CONNECT_RESERVE_MS. A `start` may only begin when
- * it can finish (START_TIMEOUT_MS) before this moment, so cleanup always has time to run.
+ * Latest completion time allowed for an extra `start`. The baseline allowance does not extend
+ * the start retry window. Reserve one ordinary request for cleanup and time for CDP setup.
  */
 export function setupDeadline(now: number = Date.now()): number {
-  return now + WORKER_SETUP_TIMEOUT_MS - REQUEST_TIMEOUT_MS - CONNECT_RESERVE_MS;
+  return now + WORKER_START_AND_CLEANUP_MS - REQUEST_TIMEOUT_MS - CONNECT_RESERVE_MS;
 }
 
 export interface StartReadyOptions {

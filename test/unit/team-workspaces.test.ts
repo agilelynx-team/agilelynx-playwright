@@ -142,6 +142,32 @@ it('negotiates API3 and uses the personal workspace for v1', async () => {
   expect(app.requests.at(-1)?.body).toMatchObject({ attemptId: expect.any(String), runId: null, project: null, parallelIndex: null });
 });
 
+it('uses the ordinary timeout for personal scoped baseline GET and PUT with no replay', async () => {
+  const context = sample<{ accountContextId: string; personalWorkspaceId: string }>('signed_in');
+  const claim = sample<{ instanceId: string; claimId: string }>('baseline_claim_query_pair');
+  const id = '00000000-0000-4000-8000-000000000021';
+  const path = `/workspaces/${context.personalWorkspaceId}/profiles/${id}/baseline`;
+  app.respond('GET', '/status', 200, sample('handshake'));
+  app.respond('GET', '/context', 200, context);
+  const client = await AppClient.connect(app.dir, { timeoutMs: 80, startTimeoutMs: 2_000 });
+  const personal = (await client.workspace())!;
+  app.clearRequests();
+  const read = app.holdResponse('GET', path);
+  const write = app.holdResponse('PUT', path);
+  const profile = { id, name: 'qa-a', kernelMajor: 152, running: false, hasBaseline: true };
+  const result = Promise.all([
+    expect(personal.getBaseline(id, claim)).rejects.toMatchObject({ code: 'app_timeout' }),
+    expect(personal.putBaseline(profile, { cookies: [], origins: [] })).rejects.toMatchObject({ code: 'app_timeout' }),
+  ]);
+  const [heldRead, heldWrite] = await Promise.all([read, write]);
+  await result;
+  expect(Object.fromEntries(new URLSearchParams(heldRead.request.query))).toEqual(claim);
+  expect(heldWrite.request.body).toEqual({ cookies: [], origins: [] });
+  expect(app.requests.map(({ method, path, headers }) => [method, path, headers['x-agilelynx-context']]))
+    .toEqual(expect.arrayContaining([['GET', path, context.accountContextId], ['PUT', path, context.accountContextId]]));
+  expect(app.requests).toHaveLength(2);
+});
+
 function sample<T>(name: string): T {
   const vector = api3Vectors.valid.find((entry) => entry.name === name);
   if (!vector) throw new Error(`Missing app vector: ${name}`);
