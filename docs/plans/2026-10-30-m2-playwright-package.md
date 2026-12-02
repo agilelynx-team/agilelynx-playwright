@@ -253,15 +253,15 @@ scripts/check-banned-words.mjs
 
 ### Task 10: 文档、消费者示例、对真应用验收与发布准备
 
-**状态（2026-11-17）：未完成。** 当前候选身份、授权、最终检查和验收缺口统一见[候选证据](../cross-repo/2026-11-17-m2-readiness.md)。M2 与联合发布边界见 [AGENTS.md](../../AGENTS.md#发布边界)；示例落点决定见[设计 Q-F](../specs/2026-10-30-m2-playwright-package-design.md#10-owner-决定)（owner 2026-11-01 生效）。
+**状态（2026-12-02）：未完成。** 当前候选身份、自动验证和剩余输入统一见[候选证据](../cross-repo/2026-11-17-m2-readiness.md)。可用的品牌开发内核用于隔离真应用验收，分别记录构建与票源。M2 与联合发布边界见 [AGENTS.md](../../AGENTS.md#发布边界)；示例落点决定见[设计 Q-F](../specs/2026-10-30-m2-playwright-package-design.md#10-owner-决定)（owner 2026-11-01 生效）。
 
 **Files:**
 - Modify: `README.md`（安装、配置、Env Spec、`freshStorage`、reporter、CLI、fallback、错误表、要求的应用版本 `apiVersion ≥ 2`）、`CHANGELOG.md`（`0.1.0`）、`package.json`（`version: 0.1.0`、`publishConfig.provenance: true`、`files`）
 - app 的 `examples/playwright-basic/`：独立消费者项目，不进 app 根构建/测试，CI 不跑真应用示例；规则归 app `examples/README.md`，示例及原验收表由 app 维护。
 
 - [ ] **Step 1: 真应用验收**（mac，应用 plan Task 6–10 已合入，Agilelynx edition 内核 K1；若只有一个大版本，N-1 用同 edition dev 构建并在记录里注明）：消费者示例 ① 两个 Env Spec 各跑一次，`workers=2`，全绿；② 应用「测试报告」页出现两次运行、档案与构建号正确；③ `baseline save` + `freshStorage` 判据通过；④ 断网（票在 TTL 内）跑一次全绿。结果写进 app `examples/playwright-basic/README.md` 的「验收记录」表（日期、环境、内核构建号、结果；⛔ 本机路径）。app `demo/README.md` 保留原历史记录。
-- [x] **Step 2: 本地检查**：2026-11-17 通过，命令、计数与环境见候选证据；不代替 Step 1。
-- [ ] **Step 3: 发布准备**：2026-11-17 的 `55cfed9` 候选 pack 已验；后继 P1/P2 源码未重新 pack，新候选打包及 tag 证据仍待另行收尾授权；版本元数据不代表“随时可发”。
+- [x] **Step 2: 本地检查**：当前合并树的构建、单测、集成和最低 Node/Playwright 独立消费者检查通过。命令、计数与环境见候选证据。
+- [ ] **Step 3: 发布准备**：当前 `main` 的包已做源码绑定重打包和独立安装；候选验证与 tag 证据按原发行门禁收尾。
 - [ ] **Step 4: 0.1.0 联合发布**：满足入口所列联合条件并获 owner 发布授权后，才执行 npm 发布、仓转公开与示例公开等动作。
 
 ---

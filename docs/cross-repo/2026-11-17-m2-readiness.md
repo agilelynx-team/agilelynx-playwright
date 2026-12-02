@@ -66,3 +66,13 @@ app 的 headless 只读检查后已停，旧发现端口不可用。现场输入
 ## 2026-11-29 · 真应用单版本后继证据
 
 后继包候选已本地 pack 并以独立消费者复验真实 app API2 / 品牌 M152 dev。固定 app 源码 `199228d9` 的隔离宿主复验通过。复验覆盖两份隔离档案的 CLI 基线、两轮两 worker 浏览器实际相交和可执行路径、基线外状态清理、逐项持久化报告与附件，以及故意失败退出码。环境、产物摘要与可重跑入口统一维护在[本批回执](2026-11-28-team-workspaces-implementation.md#tw1-close-20261129)。上文 11-17 tarball 仍为历史产物。Task 10 的 N−1、两次报告原生 GUI、系统钥匙串/正式环境及 issuer TTL 断网待验，app 自有示例的正式验收仍由 app 记录。包侧普通测试已自动执行。
+
+## 2026-12-02 · main 候选与最低运行环境
+
+`main` 合并提交 `95d26252d3dbb51f5676efe048a0571d2ace765c` 与其功能分支父提交的树均为 `d3d57be873fea87b220ce4b0872b644282ce34bd`。沿用合并树的构建、254 项单测、50 项集成、42 项定向检查和既有真应用证据。从该提交的 Git 归档执行 `npm ci --offline`、`npm pack --offline --json`，产物与[已验的 36 文件 tarball](2026-11-28-team-workspaces-implementation.md#tw1-close-20261129)逐字节一致，SHA-256 `965fc3754f10b0a6a3730006f501afd8da24c81a39084c0891fd7f1a03cd35aa`。
+
+macOS arm64 独立消费者以 Node `20.19.0`、npm `10.8.2`、`@playwright/test` `1.64.0` 通过 `npm install --ignore-scripts` 安装候选，核对全部 36 文件、主入口及 Playwright 重导出、reporter、两版 schema、CLI shebang/用法退出 2 和 TypeScript `--noEmit`。Playwright 自带浏览器的 fallback smoke 与隔离真应用 smoke 各 1 项通过。真应用使用固定 app `dee59b76170e6005d88e65f9cffb9fb3d0d4f5ce` 与 server `be6058ed200b85ec910df7d820bf5c8ba16241da`，真实 API2、MemoryStore、品牌 Agilelynx dev M152 build 0（`152.0.7977.140`）。用 CDP 浏览器 PID 核对 app 子进程及精确内核路径，合成页面测试通过。宿主和 Worker 正常退出并释放监听。
+
+Task 10 断网下一步由 app 提供私有目录、MemoryStore 和真实 `ServerSource` 同时启用的固定宿主，由 server 提供回环 dev issuer、匹配品牌内核的代次 `0` 签票及可观察的续票窗口和故障控制。现有 `serve-fixture --kernel` 个人路径选择 `DevSeedSource`，本机签票。断开其回环 Worker 无法验证 `POST /v1/tickets` 的缓存回退。包侧用正常 REST/CDP 自动运行：先在线签票并确认实际 TTL；仅断开宿主到 issuer 的通路，验证 TTL 内未到续期时零请求、过续期后确实尝试续票并保留有效票，同时完整运行本地消费者和记录恢复行为。已验的 300 秒团队租约和本项个人 issuer 证据各有独立门禁。
+
+盘点的同品牌开发产物均为 M152，两个匹配路径的可执行字节相同。Task 10 双版本仍需 app/内核责任方交付独立的同品牌 N−1。Windows 真应用链需要 Windows runner、对应品牌产物与固定宿主。正式票、系统钥匙串、原生报告 GUI 和正式消费者示例由 app 按原验收表记录。完整团队 J1 另等 A3/A4 固定候选及完整 API3 capability。
