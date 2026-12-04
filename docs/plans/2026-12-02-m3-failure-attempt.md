@@ -129,10 +129,16 @@ wire v1 schema 和向量沿 §2。原复验命令追加 `--api3` 执行未错开
 
 每版均为四个实际 start、三个原 Stage／Bind，并取得三个原生最终 Trace ZIP 和一张由包 fixture 调用 Playwright 生成的 PNG。独立验证读取实际归档头的生成版本 1.64.0，将长度和 SHA-256 与请求逐一比对，再核已密封登记关联原 run、signal、Stage、实际 worker、槽位及 retry。所有登记在原 CDP 关闭且 run 完成后发出，SQLite/WAL 未出现摘要明文。无 grant 轮均零文件能力探测、零登记，Playwright 原退出码 1。构建、315 项单测、58 项集成、文案与差异检查通过。版本未知及来源无法证明的普通自定义附件留缺项。
 
-协调已接收包 `1174cbab9325f98d24cdfac151c228ede7d11c72` 的登记子阶段。独立重建、315 项单测和 4 项驱动负控通过，核对 33 项输入、17 份证据和 2 份索引。最终安装 52 个文件与 tarball 一致，独立构建的 46 个 dist 文件逐字一致，五套安装的 248 个文件索引均吻合。固定夹具保留。App `aa71cfb` 已复核本机底层，真实非空 Trace 准入和主窗仍待 App。包在 App 给出固定宿主与用例后配合 Playwright 1.64.1 联验。
+协调已接收包 `1174cbab9325f98d24cdfac151c228ede7d11c72` 的登记子阶段。独立重建、315 项单测和 4 项驱动负控通过，核对 33 项输入、17 份证据和 2 份索引。最终安装 52 个文件与 tarball 一致，独立构建的 46 个 dist 文件逐字一致，五套安装的 248 个文件索引均吻合。固定夹具保留。App `aa71cfb` 已复核本机底层，后续 Trace 内容和主窗状态见 §5。
 
 ### 采样时序异常
 
 一轮早期文件批 API3 首次在原确认数 6/7 失败。该轮 4 Usage、3 Stage、3 Bind，槽 1 的 worker 3/retry 1 暂存零页、零 origin，缺项为 `timeout`、`originChanged`、`pageClosed`。停止和清理通过。仍发布 Stage 表明初次 Usage 复验成功；缺少的是一次完成的页内确认。该轮未采集确认开始或 CDP 阶段时序，尚不能区分页内确认前的 CDP 等待与已开始确认的超时。原失败日志 SHA-256 `f17feb0b94041fa7bc3946b0e8bf72565aa40cccfb50afff15bc2e0c08972fc0`。
 
 同一 App 上用原 `fde82e8` 和文件批包各一次无插桩对照，再用各自隔离的 [时序诊断副本](../../test/real-app/failure-capture/instrument-sample-timing.mjs) 各三轮，均保持原断言和未错开调度。初次确认约 4.6–6.0 ms，余约 1494 ms。旧包一次槽 1 重试在 CDP 目标连接完成至隔离世界返回之间约 262 ms，仍完成采样和确认。文件批的诊断轮全部先结束页面采样，后发文件登记。八轮对照未复现超时。采样异常继续开放，当前失败证据无法区分原因，历史 `642bf48` 也仍未归因。
+
+## 5 · 原生 Trace 路径调研
+
+锁定 Playwright 1.64.1 的公开配置不能在录制前为普通测试的原始失败 Trace 排除路径。关闭源码、附件、截图和快照后，普通断言和 runner 超时仍保留 runner 步骤／错误及浏览器调用栈路径。原生 Trace 优先和登记契约延续。[五组对照、可复跑入口及原件摘要](../spikes/2026-12-04-m3-native-trace-paths.md)
+
+App `95a8327` 的有限正例保留。App `285648057456685eebae8d3a1c39a8494beba51d` 已交 macOS 主窗报告 Trace 选择和预览接线，协调独立复核进行中。生产方依据为同提交的 `docs/cross-repo/failure-bundle-archive.md` M3.3 与 `docs/cross-repo/m3-failure-capture/file-sources.md`。普通断言、真实服务器响应、多动作和 dev 内核请求头仍待实证。若有上游录制前路径控制，包需固定生产方版本并交同组原件。API3 采样异常沿 §4。
