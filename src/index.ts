@@ -3,7 +3,9 @@ import { dirname } from 'node:path';
 import { AgilelynxError } from './errors.js';
 import { wrapGoto } from './layers.js';
 import { resetCounters, type MetaBody } from './meta.js';
-import { beginLiveCapture, captureBeforeClose } from './live-capture.js';
+import { beginLiveCapture, captureBeforeClose, liveCaptureDeadline } from './live-capture.js';
+import { failureCaptureForSession } from './failure-capture.js';
+import { attachNativeFailureFile, watchNativeFailureFiles } from './file-source-worker.js';
 import { openWorkerSession, warn, WORKER_SETUP_TIMEOUT_MS, type AgilelynxConfig, type WorkerSession } from './session.js';
 
 // Everything from @playwright/test (Page, Locator, devices, defineConfig, …), so test files change
@@ -54,7 +56,7 @@ async function startTracing(
       if (mode === 'on' || failed(testInfo)) {
         const path = testInfo.outputPath('trace.zip');
         await context.tracing.stop({ path });
-        await testInfo.attach('trace', { path, contentType: 'application/zip' });
+        await attachNativeFailureFile(testInfo, 'trace', path, 'application/zip');
         if (failed(testInfo)) console.log(`[agilelynx] trace: npx playwright show-trace ${path}`);
       } else {
         await context.tracing.stop();
@@ -145,8 +147,8 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
       await captureBeforeClose(testInfo);
       if (failed(testInfo) && !page.isClosed()) {
         const path = testInfo.outputPath('failure.png');
-        const shot = await page.screenshot({ path }).then(() => true, () => false);
-        if (shot) await testInfo.attach('screenshot', { path, contentType: 'image/png' });
+        const shot = await page.screenshot({ path }).catch(() => undefined);
+        if (shot) await attachNativeFailureFile(testInfo, 'screenshot', path, 'image/png', shot);
       }
       await page.close().catch(() => {});
     }
@@ -155,6 +157,10 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
   _agilelynxMeta: [
     async ({ agilelynxSession: s }, use, testInfo) => {
       resetCounters(s.counters);
+      const fileState = failureCaptureForSession(s)?.fileState;
+      if (fileState) try {
+        watchNativeFailureFiles(testInfo, fileState, clock => liveCaptureDeadline(testInfo, clock));
+      } catch { /* optional proof */ }
       await use();
       const body: MetaBody = {
         project: testInfo.project.name,

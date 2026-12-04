@@ -29,3 +29,8 @@
 
 - Byte-for-byte test copy of `agilelynx-app` `docs/cross-repo/profile-checkpoints.vectors.json` from `b07d9e9901677626f5438248224ba8fe3b4184a3`. The source Git blob is `f10bc50bcb16379de5f1336a68f70327b61a2edb`.
 - Source SHA-256 and consumer evidence are in the [A5 plan](../../docs/plans/2026-12-04-a5-run-checkpoints.md).
+
+## Failure capture file source v1
+
+- `m3-file-sources.vectors.json` is copied byte-for-byte from `agilelynx-app` `docs/cross-repo/m3-failure-capture/file-sources.vectors.json` at `5da129dfabb5378c74bcfd057fce6c3dc652ee12`.
+- The contract, digest and consumer evidence are tracked in the [M3 plan](../../docs/plans/2026-12-02-m3-failure-attempt.md#4--最终附件来源登记).

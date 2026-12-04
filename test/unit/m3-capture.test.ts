@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -17,6 +17,10 @@ const attempt: CaptureAttempt = {
   parallelIndex: 0, workerIndex: 0, status: 'failed', expectedStatus: 'passed',
 };
 const runPath = `/runs/${runId}/failure-capture`;
+const fileProbe = '/failure-capture-file-sources';
+const filePath = `${runPath}/file-sources/7/trace`;
+const boundRef = { version: 1 as const, runId, captureId, stageId, attempt };
+const traceFingerprint = { kind: 'trace' as const, bytes: 2048, sha256: '1'.repeat(64), playwrightVersion: '1.64.1' };
 const stagePath = `${runPath}/stages/${attempt.caseAttemptId}`;
 const origin = 'https://fixture.example.test';
 const contextId = '00000000-0000-4000-8000-00000000000a';
@@ -73,6 +77,100 @@ async function connect() {
   const capture = (await app[captureForClient](new CaptureRunState(marker), scope))!;
   return { app, scope, capture };
 }
+
+it.each([['{"version":"future"}', 200], ['{"version":"failure-file-source-v1","extra":true}', 200], ['', 404]])(
+  'leaves file registration disabled for an unavailable capability', async (body, status) => {
+    handle = (_, reply) => { reply.writeHead(status).end(body); };
+    const { capture } = await connect();
+    expect(await capture.probeFileSources(performance.now() + 500)).toBe(false);
+    expect(await capture.registerFileSource(boundRef, 7, traceFingerprint, performance.now() + 500)).toBe(false);
+    expect(requests).toEqual(['/status', fileProbe]);
+  });
+
+it.each([404, 0])('confirms the exact original registration once after status %s', async (first) => {
+  handle = (route, reply) => {
+    if (route === fileProbe) return void reply.end('{"version":"failure-file-source-v1"}');
+    if (received.get(route)?.length === 1) {
+      if (!first) return void reply.destroy();
+      return void reply.writeHead(404).end('{"error":{"code":"failure_bundle_source_unavailable"}}');
+    }
+    reply.writeHead(201).end('{"signalSeq":7,"kind":"trace"}');
+  };
+  const { capture } = await connect();
+  expect(await capture.probeFileSources(performance.now() + 500)).toBe(true);
+  expect(await capture.registerFileSource(boundRef, 7, traceFingerprint, performance.now() + 800)).toBe(true);
+  const { kind, ...fingerprint } = traceFingerprint;
+  expect(received.get(filePath)).toEqual([{ captureId, stageId, ...fingerprint }, { captureId, stageId, ...fingerprint }]);
+});
+
+it.each([[401, '{}'], [409, '{}'], [404, '{"error":{"code":"other"}}'], [200, '{"signalSeq":8,"kind":"trace"}']])(
+  'does not confirm a definitive or invalid file registration response (%s)', async (status, body) => {
+    handle = (route, reply) => {
+      if (route === fileProbe) return void reply.end('{"version":"failure-file-source-v1"}');
+      reply.writeHead(status).end(body);
+    };
+    const { capture } = await connect();
+    expect(await capture.probeFileSources(performance.now() + 500)).toBe(true);
+    expect(await capture.registerFileSource(boundRef, 7, traceFingerprint, performance.now() + 500)).toBe(false);
+    expect(requests.filter(route => route === filePath)).toHaveLength(1);
+  });
+
+it('drops file source work on a changed original scoped identity or exhausted absolute budget', async () => {
+  apiVersion = 3;
+  const scopedProbe = `/workspaces/${workspaceId}${fileProbe}`;
+  handle = (route, reply) => {
+    if (route === scopedProbe) return void reply.end('{"version":"failure-file-source-v1"}');
+    reply.writeHead(500).end('{}');
+  };
+  const { capture } = await connect();
+  expect(await capture.probeFileSources(performance.now() + 500)).toBe(true);
+  expect(await capture.registerFileSource(boundRef, 7, traceFingerprint, performance.now())).toBe(false);
+  currentContext = '00000000-0000-4000-8000-000000000011';
+  expect(await capture.registerFileSource(boundRef, 7, traceFingerprint, performance.now() + 500)).toBe(false);
+  expect(requests).not.toContain(`/workspaces/${workspaceId}${filePath}`);
+  expect(capture.active()).toBe(false);
+});
+
+it('invalidates the shared API2 capture after a file source 401 and never sends the next kind', async () => {
+  handle = (route, reply) => {
+    if (route === fileProbe) return void reply.end('{"version":"failure-file-source-v1"}');
+    reply.writeHead(401).end('{"error":{"code":"unauthorized"}}');
+  };
+  const first = await connect();
+  const second = await connect();
+  expect(await first.capture.probeFileSources(performance.now() + 500)).toBe(true);
+  expect(await first.capture.registerFileSource(boundRef, 7, traceFingerprint, performance.now() + 500)).toBe(false);
+  expect(first.capture.active()).toBe(false);
+  expect(second.capture.active()).toBe(false);
+  expect(await first.capture.registerFileSource(boundRef, 7, { kind: 'screenshot', bytes: 10, sha256: '0'.repeat(64) },
+    performance.now() + 500)).toBe(false);
+  expect(requests.filter(route => route.includes('/file-sources/'))).toEqual([filePath]);
+});
+
+it('permanently invalidates API2 when discovery vanishes after the registration was sent', async () => {
+  handle = (route, reply) => {
+    if (route === fileProbe) return void reply.end('{"version":"failure-file-source-v1"}');
+    unlinkSync(join(dir, 'api_token'));
+    reply.writeHead(201).end('{"signalSeq":7,"kind":"trace"}');
+  };
+  const { capture } = await connect();
+  expect(await capture.probeFileSources(performance.now() + 500)).toBe(true);
+  expect(await capture.registerFileSource(boundRef, 7, traceFingerprint, performance.now() + 500)).toBe(false);
+  writeFileSync(join(dir, 'api_token'), 'local-test-value');
+  expect(capture.active()).toBe(false);
+});
+
+it('performs at most one identical confirmation for a source whose Bind proof remains pending', async () => {
+  handle = (route, reply) => {
+    if (route === fileProbe) return void reply.end('{"version":"failure-file-source-v1"}');
+    reply.writeHead(404).end('{"error":{"code":"failure_bundle_source_unavailable"}}');
+  };
+  const { capture } = await connect();
+  expect(await capture.probeFileSources(performance.now() + 500)).toBe(true);
+  expect(await capture.registerFileSource(boundRef, 7, traceFingerprint, performance.now() + 500)).toBe(false);
+  expect(received.get(filePath)).toHaveLength(2);
+  expect(received.get(filePath)?.[0]).toEqual(received.get(filePath)?.[1]);
+});
 
 it('rejects a duplicate capability key and does not authorize', async () => {
   handle = (_, reply) => { reply.end('{"version":2,"version":1}'); };

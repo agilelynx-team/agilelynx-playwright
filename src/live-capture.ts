@@ -6,6 +6,7 @@ import { CAPTURE_REF_NAME, CAPTURE_REF_TYPE, failureCaptureEndpoint, failureCapt
   type CaptureSnapshot } from './failure-capture.js';
 import type { WorkerSession } from './session.js';
 import { webOrigin } from './storage.js';
+import { associateFileSourceStage } from './file-source-worker.js';
 
 const CLEANUP_RESERVE_MS = 5_000;
 const SAMPLE_MS = 1_500;
@@ -274,6 +275,7 @@ export function beginLiveCapture(context: BrowserContext, session: WorkerSession
       evidence, Math.min(cleanupDeadline, stillAvailable));
       if (ref && writer.active() && info.status === status && liveCaptureDeadline(info, runtime.now)) {
         await info.attach(CAPTURE_REF_NAME, { contentType: CAPTURE_REF_TYPE, body: JSON.stringify(ref) });
+        if (writer.fileState) associateFileSourceStage(info, ref, Math.min(cleanupDeadline, stillAvailable));
       }
     },
     close() {

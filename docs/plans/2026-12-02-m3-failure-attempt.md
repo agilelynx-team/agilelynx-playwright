@@ -111,3 +111,26 @@ wire v1 schema 和向量沿 §2。原复验命令追加 `--api3` 执行未错开
 五项独立失效与默认 API2 全部复验通过。原 claim 停止后，包侧仅发送原始 start，操作者按字节重放原 POST 返回 409 `team_instance_changed`，响应无旧 CDP。原 attempt GET 为 200 `started`，instance、claim 不变且 Usage 为空。原 CDP 已关闭且查无运行档案。受控的等待中停机、取消和预算耗尽使用生产方专项向量与测试。
 
 按生产方工具链 Node 22.16.0、Playwright 1.64.1 额外独立复跑五轮，全部沿未错开调度通过。十三轮首发的客户端至响应头区间重叠约 390–426 ms。扩充诊断的十轮均逐项确认双页、共享 localStorage、来源缺项、Cookie 值为零及 `unsupportedCookieScope`。生产方先前一次页面和 Cookie 组合断言失败在本轮未复现，现有回执只记录组合失败，原因仍待原现场证据。代码只有成功读到页面后才生成 Cookie 作用域缺项，组合失败无法单独归因于 Cookie。此轮仍限匿名个人 dev 宿主。
+
+## 4 · 最终附件来源登记
+
+包基线 `9e78e46cbbd717f077d16cbf25813d0881254b5a`。唯一 wire 来源为 `agilelynx-app` `5da129dfabb5378c74bcfd057fce6c3dc652ee12` 的 `docs/cross-repo/m3-failure-capture/file-sources.md`，版本 `failure-file-source-v1`，SHA-256 `4b1d6c33100cda6071977cecd0a5695c6fa0b5959117b0b4157886199f77b887`。[固定向量](../../test/vectors/m3-file-sources.vectors.json) SHA-256 `7b63bd1452dd2f672766d7508530506db55d6f95eac953c298f26a5b21423e43`。原采集 wire v1 延续。
+
+- [x] 用固定向量验证精确探测、原宿主及 context、成功回执、可确认的 404 或未知结果，以及一次同键同正文确认。在普通报告和原采集均可独立运行的前提下接入。
+- [x] 仅从原尝试实际最终附件的生成和完成边界取得来源。绑定同一 Stage、worker、project、retry 及最终结果。同类多候选、文件更换、未知生成版本和预算耗尽留缺项。原生 Trace 优先。读取以固定文件句柄为准，路径不进入新增 wire。
+- [x] 从原 signal 的成功 Bind 接登记，保留 50 条／2 秒冲刷、原退出码和 ≤5 秒收尾。合成负控覆盖错尝试、普通附件仿冒、读取变化、过期、拒绝回执和放弃确认。
+- [x] 独立打包并以固定 App 在 macOS dev M152 复验个人 API2／API3、两 worker、重试、无 grant 和停止及 run 完成后的登记。记录实际生成版本和已密封登记与原信号的关系。本机选文件、内容核准、原生查看／导出及身份重放按生产方阶段分别验收。
+
+生产方 `642bf48` 的 `docs/cross-repo/evidence/2026-12-04-m3-api3-usage-round-2.json` 对应上节历史组合失败，SHA-256 `3d66cb94b196d1198cb587db0cf9e96c00dc8d079e6efa648e4fab42e279b5fe`。缺失的逐 Stage 字段无法恢复，保留本仓逐项净化诊断。
+
+### 真实登记回执
+
+独立 App Git 归档 SHA-256 `eb4e70a1da043617d70a8712010b1f6499905b3d842c2708ec65e3c78d7ebed3`，隔离构建的 `agilelynx-headless` SHA-256 `9c7140cbeda82c18a3a8f9a2c244ce3db7f036dd7819227ebbfd39763a7695e9`。通过 Node 20.19.0、Playwright 1.64.0 独立安装最终 tarball，SHA-256 `5f91837a731b06a80084b900a9c75100169580e80de109e311a71d42d1a8ac9c`。原复验命令追加 `--files` 跑 API2，追加 `--files --api3` 跑个人 API3。
+
+每版均为四个实际 start、三个原 Stage／Bind，并取得三个原生最终 Trace ZIP 和一张由包 fixture 调用 Playwright 生成的 PNG。独立验证读取实际归档头的生成版本 1.64.0，将长度和 SHA-256 与请求逐一比对，再核已密封登记关联原 run、signal、Stage、实际 worker、槽位及 retry。所有登记在原 CDP 关闭且 run 完成后发出，SQLite/WAL 未出现摘要明文。无 grant 轮均零文件能力探测、零登记，Playwright 原退出码 1。构建、315 项单测、58 项集成、文案与差异检查通过。版本未知及来源无法证明的普通自定义附件留缺项。
+
+### 采样时序异常
+
+一轮早期文件批 API3 首次在原确认数 6/7 失败。该轮 4 Usage、3 Stage、3 Bind，槽 1 的 worker 3/retry 1 暂存零页、零 origin，缺项为 `timeout`、`originChanged`、`pageClosed`。停止和清理通过。仍发布 Stage 表明初次 Usage 复验成功；缺少的是一次完成的页内确认。该轮未采集确认开始或 CDP 阶段时序，尚不能区分页内确认前的 CDP 等待与已开始确认的超时。原失败日志 SHA-256 `f17feb0b94041fa7bc3946b0e8bf72565aa40cccfb50afff15bc2e0c08972fc0`。
+
+同一 App 上用原 `fde82e8` 和文件批包各一次无插桩对照，再用各自隔离的 [时序诊断副本](../../test/real-app/failure-capture/instrument-sample-timing.mjs) 各三轮，均保持原断言和未错开调度。初次确认约 4.6–6.0 ms，余约 1494 ms。旧包一次槽 1 重试在 CDP 目标连接完成至隔离世界返回之间约 262 ms，仍完成采样和确认。文件批的诊断轮全部先结束页面采样，后发文件登记。对照未复现本轮超时，尚无失败现场证据区分原因，也不据此给历史 `642bf48` 归因。

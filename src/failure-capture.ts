@@ -1,5 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readPinnedDiscovery, type Discovery } from './discovery.js';
 import { strictJson } from './strict-json.js';
 import { errorFromBody, AgilelynxError, hintFor } from './errors.js';
@@ -14,6 +15,10 @@ const BIND_MS = 1_000;
 const MAX_STAGE_BYTES = 1_048_576;
 const MAX_REPLY_BYTES = 65_536;
 const MAX_REF_BYTES = 8_192;
+const FILE_SOURCE_VERSION = 'failure-file-source-v1';
+const FILE_PROBE_MS = 500;
+const FILE_REGISTER_MS = 1000;
+export const MAX_FILE_SOURCE_BYTES = 104_857_600;
 
 export interface CaptureAuthorization {
   version: 1;
@@ -52,10 +57,13 @@ export interface CaptureSnapshot {
   missing: readonly { kind: string; reason: string; origin?: string; pageId?: string }[];
 }
 export interface CaptureRef { version: 1; runId: string; captureId: string; stageId: string; attempt: CaptureAttempt }
+export type FileSourceDigest = { bytes: number; sha256: string } &
+  ({ kind: 'trace'; playwrightVersion: string } | { kind: 'screenshot' });
 export interface CaptureWorker {
   active(): boolean;
   verify(deadline: number): Promise<boolean>;
   origins: readonly string[];
+  fileState?: CaptureRunState;
   stage(attempt: CaptureAttempt, snapshot: CaptureSnapshot, cleanupDeadline: number): Promise<CaptureRef | undefined>;
 }
 export class CaptureLaunchNotSent extends Error {}
@@ -141,6 +149,9 @@ export class CaptureRunState {
   active(): boolean {
     return !this.#closed && existsSync(dirname(this.marker)) && !existsSync(this.marker);
   }
+  fileSourceBridgePath(stageId: string): string | undefined {
+    return this.active() && isCaptureId(stageId) ? join(dirname(this.marker), `file-source-${stageId}.json`) : undefined;
+  }
   close(): void {
     this.#closed = true;
     try { writeFileSync(this.marker, '', { flag: 'wx', mode: 0o600 }); } catch { /* another participant or cleanup */ }
@@ -154,7 +165,7 @@ function deadlineSignal(deadline: number): AbortSignal {
   return AbortSignal.timeout(Math.max(0, Math.ceil(deadline - performance.now())));
 }
 
-async function responseBody(response: Response): Promise<unknown> {
+async function responseBody(response: Response, limit = MAX_REPLY_BYTES): Promise<unknown> {
   if (!response.body) return undefined;
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -165,7 +176,7 @@ async function responseBody(response: Response): Promise<unknown> {
       const next = await reader.read();
       if (next.done) break;
       size += next.value.byteLength;
-      if (size > MAX_REPLY_BYTES) return undefined;
+      if (size > limit) return undefined;
       raw += decoder.decode(next.value, { stream: true });
     }
     raw += decoder.decode();
@@ -176,9 +187,15 @@ async function responseBody(response: Response): Promise<unknown> {
 }
 
 interface CaptureResponse { status: number; body: unknown }
+const connectionLost = (error: unknown): boolean => {
+  const code = (error as { cause?: { code?: string } } | undefined)?.cause?.code;
+  return code !== undefined && ['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT'].includes(code);
+};
+
 export class FailureCaptureClient {
   readonly #prefix: string;
   #discovery: Discovery;
+  #filePin?: Discovery;
 
   private constructor(private readonly dir: string, private readonly state: CaptureRunState, discovery: Discovery,
     private readonly context?: AccountContext) {
@@ -216,20 +233,112 @@ export class FailureCaptureClient {
     return undefined;
   }
 
-  async bind(ref: CaptureRef, seq: number, endDeadline: number): Promise<void> {
-    if (!validIndex(seq)) return;
+  async bind(ref: CaptureRef, seq: number, endDeadline: number): Promise<boolean> {
+    if (!validIndex(seq)) return false;
     const { captureId, stageId, attempt } = ref;
     const deadline = Math.min(endDeadline, performance.now() + BIND_MS);
-    await this.#exchange('PUT', `${this.#runPath(ref.runId)}/bindings/${seq}`, JSON.stringify({ captureId, stageId, attempt }), deadline);
+    const reply = await this.#exchange('PUT', `${this.#runPath(ref.runId)}/bindings/${seq}`,
+      JSON.stringify({ captureId, stageId, attempt }), deadline);
+    return reply?.status === 200 && shape(reply.body, 'signalSeq', 'stageId') &&
+      reply.body.signalSeq === seq && reply.body.stageId === stageId;
+  }
+
+  async probeFileSources(endDeadline: number): Promise<boolean> {
+    this.#filePin = undefined;
+    const pin = this.#discovery;
+    const reply = await this.#fileExchange(pin, 'GET', `${this.#prefix}/failure-capture-file-sources`, undefined,
+      Math.min(endDeadline, performance.now() + FILE_PROBE_MS));
+    if (!reply || reply === 'unknown' || reply.status !== 200 || !shape(reply.body, 'version') ||
+        reply.body.version !== FILE_SOURCE_VERSION) return false;
+    this.#filePin = pin;
+    return true;
+  }
+
+  async registerFileSource(ref: CaptureRef, seq: number, file: FileSourceDigest, endDeadline: number): Promise<boolean> {
+    const pin = this.#filePin;
+    if (!pin || !validIndex(seq) || ![ref.runId, ref.captureId, ref.stageId].every(isCaptureId) ||
+        !Number.isSafeInteger(file.bytes) || file.bytes <= 0 || file.bytes > MAX_FILE_SOURCE_BYTES ||
+        !/^[0-9a-f]{64}$/.test(file.sha256)) return false;
+    const { kind, bytes, sha256 } = file;
+    const body = JSON.stringify({ captureId: ref.captureId, stageId: ref.stageId, bytes, sha256,
+      ...(file.kind === 'trace' ? { playwrightVersion: file.playwrightVersion } : {}) });
+    const path = `${this.#runPath(ref.runId)}/file-sources/${seq}/${kind}`;
+    const now = performance.now();
+    const deadline = Math.min(endDeadline, now + FILE_REGISTER_MS);
+    const reserve = Math.min(200, (deadline - now) / 4);
+    let reply = await this.#fileExchange(pin, 'PUT', path, body, deadline - reserve);
+    const missing = reply && reply !== 'unknown' && reply.status === 404 &&
+      (reply.body as { error?: { code?: string } } | undefined)?.error?.code === 'failure_bundle_source_unavailable';
+    if ((reply === 'unknown' || missing) && this.active() && performance.now() < deadline) {
+      if (missing && deadline - performance.now() > 40) await delay(30);
+      reply = await this.#fileExchange(pin, 'PUT', path, body, deadline);
+    }
+    return !!reply && reply !== 'unknown' && (reply.status === 200 || reply.status === 201) &&
+      shape(reply.body, 'signalSeq', 'kind') && reply.body.signalSeq === seq && reply.body.kind === kind;
+  }
+
+  async #fileExchange(pin: Discovery, method: 'GET' | 'PUT', path: string, body: string | undefined,
+    deadline: number): Promise<CaptureResponse | 'unknown' | undefined> {
+    if (!this.active() || !Number.isFinite(deadline) || performance.now() >= deadline) return undefined;
+    const stopped = new AbortController();
+    const timed = deadlineSignal(deadline);
+    const signal = AbortSignal.any([timed, stopped.signal]);
+    const watcher = setInterval(() => { if (!this.active()) stopped.abort(); }, 25);
+    watcher.unref();
+    const matches = (current: Discovery) => sameLocator(current, pin) && current.stamp === pin.stamp;
+    const readPin = () => readPinnedDiscovery(this.dir, signal).catch(error => {
+      if (!signal.aborted) this.state.close();
+      throw error;
+    });
+    const pinned = async (): Promise<boolean> => {
+      if (signal.aborted || !this.active()) return false;
+      const current = await readPin();
+      if (!matches(current)) {
+        this.#filePin = undefined;
+        if (!this.context) this.state.close();
+        return false;
+      }
+      if (this.context && !await this.#proveContext(current, signal, false)) {
+        if (!signal.aborted) this.state.close();
+        return false;
+      }
+      return this.active() && !signal.aborted &&
+        (!this.context || matches(await readPin()));
+    };
+    let sent = false;
+    let receivedStatus: number | undefined;
+    try {
+      if (!await pinned() || performance.now() >= deadline) return undefined;
+      sent = true;
+      const response = await this.#fetch(method, path, body, signal, pin);
+      receivedStatus = response.status;
+      if (response.status === 401 && !this.context) this.state.close();
+      if (response.headers.get('cache-control') !== 'no-store') {
+        void response.body?.cancel().catch(() => undefined);
+        return undefined;
+      }
+      const result = await responseBody(response, 4096);
+      if (response.status === 403 &&
+          (result as { error?: { code?: string } } | undefined)?.error?.code === 'local_scope_changed') this.state.close();
+      if (!await pinned() || performance.now() >= deadline) return undefined;
+      return { status: response.status, body: result };
+    } catch (error) {
+      // An explicit refusal is never an unknown write outcome.
+      if (sent && this.active() && (receivedStatus === undefined || receivedStatus === 200 || receivedStatus === 201) &&
+          (timed.aborted || connectionLost(error))) return 'unknown';
+      return undefined;
+    } finally {
+      clearInterval(watcher);
+    }
   }
 
   worker(grant: WorkerGrant, usage: CaptureUsage, parallelIndex: number, workerIndex: number,
-    prove?: (deadline: number) => Promise<boolean>): CaptureWorker {
+    prove?: (deadline: number) => Promise<boolean>, fileSources = false): CaptureWorker {
     const { runId, project, authorization: { captureId, origins, expiresAt } } = grant;
     const allowed = new Set(origins);
     const active = () => this.active() && live(expiresAt) && live(usage.expiresAt);
     return {
-      active, origins: [...origins],
+      active, origins: [...origins], ...(fileSources ? { fileState: this.state } : {}),
       verify: async (deadline) => !!prove && active() && performance.now() < deadline &&
         await prove(deadline) && active() && performance.now() < deadline,
       stage: async (attempt, snapshot, cleanupDeadline) => {

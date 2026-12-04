@@ -18,7 +18,7 @@ export interface ReporterRunBinding {
   envSpecDigest: string;
   contextId: string | null;
   runId: string;
-  capture?: { grant: WorkerGrant; discoveryStamp: string };
+  capture?: { grant: WorkerGrant; discoveryStamp: string; fileSources?: true };
   checkpoint?: CheckpointBinding;
 }
 

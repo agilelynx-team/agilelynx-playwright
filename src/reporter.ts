@@ -1,7 +1,7 @@
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { dirname, isAbsolute, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { AppClient, type NewRun, type RunPatch, type Signal } from './client.js';
 import { resolveAppDataDir } from './discovery.js';
@@ -15,6 +15,8 @@ import { CHECKPOINT_ENV, CHECKPOINT_WAIT_MS, checkpointError, checkpointForClien
   type CheckpointChoice, type CheckpointStart, type CheckpointTransport } from './checkpoint-run.js';
 import type { AttachmentApproval, AttachmentRegistration, ScopedClient, TeamRun, TeamSignal } from './scoped-client.js';
 import { warn } from './session.js';
+import { digestFailureFile } from './file-source-artifact.js';
+import { readFailureFiles } from './file-source-record.js';
 
 const FLUSH_COUNT = 50;
 const FLUSH_INTERVAL_MS = 2000;
@@ -33,10 +35,12 @@ type RegisteredRun = {
   approvals: AttachmentApproval[];
   nextSeq: number;
   accepting: boolean;
-  capture?: { client: FailureCaptureClient; authorization: CaptureAuthorization };
+  capture?: { client: FailureCaptureClient; authorization: CaptureAuthorization; fileSources: boolean };
   checkpoint?: CheckpointTransport;
 };
-type PendingSignal = { run: RegisteredRun; signal: Signal | TeamSignal; registrations: AttachmentRegistration[]; capture?: CaptureRef };
+type SourceAttachments = readonly TestResult['attachments'][number][];
+type PendingSignal = { run: RegisteredRun; signal: Signal | TeamSignal; registrations: AttachmentRegistration[];
+  capture?: CaptureRef; sourceAttachments?: SourceAttachments };
 let checkpointChoiceConsumed = false;
 
 export interface ReporterOptions {
@@ -150,6 +154,7 @@ export default class AgilelynxReporter implements Reporter {
   #timer: NodeJS.Timeout | undefined;
   #chain: Promise<void> = Promise.resolve();
   #captureChain: Promise<void> = Promise.resolve();
+  #fileSourceChain: Promise<void> = Promise.resolve();
   #endDeadline = Infinity;
   #postWarned = false;
   #bindingWarned = false;
@@ -186,6 +191,7 @@ export default class AgilelynxReporter implements Reporter {
     this.#rootDir = config.rootDir;
     this.#endDeadline = Infinity;
     this.#captureChain = Promise.resolve();
+    this.#fileSourceChain = Promise.resolve();
     let bridge: ReturnType<typeof createReporterBridge> | undefined;
     const bindings: ReporterRunBinding[] = [];
     let captureTarget: { client: AppClient; run: RegisteredRun; projects: ProjectInput[] } | undefined;
@@ -385,9 +391,11 @@ export default class AgilelynxReporter implements Reporter {
     const capture = await client[captureForClient](state, run.scope, undefined, deadline);
     const authorization = await capture?.authorize(run.id, grantId, deadline);
     if (!capture || !authorization || performance.now() >= deadline || !run.accepting) return;
-    run.capture = { client: capture, authorization };
+    const fileSources = await capture.probeFileSources(deadline);
+    run.capture = { client: capture, authorization, fileSources };
     for (const { name, dir, digest } of eligible) {
-      const value = { grant: { runId: run.id, project: name, authorization }, discoveryStamp: capture.discoveryStamp };
+      const value = { grant: { runId: run.id, project: name, authorization }, discoveryStamp: capture.discoveryStamp,
+        ...(fileSources ? { fileSources: true as const } : {}) };
       const existing = bindings.find((binding) => binding.project === name);
       if (existing) existing.capture = value;
       else bindings.push({ project: name, appDataDir: dir, envSpecDigest: digest, contextId: null, runId: run.id, capture: value });
@@ -464,7 +472,9 @@ export default class AgilelynxReporter implements Reporter {
         return { attachmentId, name: name || 'attachment', mediaType: contentType || 'application/octet-stream' };
       }),
     } : { ...common, attachments };
-    this.#buf.push({ run, signal, registrations, capture });
+    const sourceAttachments = capture && run.capture?.fileSources ?
+      result.attachments.filter(({ name }) => name === 'trace' || name === 'screenshot').map((attachment) => ({ ...attachment })) : undefined;
+    this.#buf.push({ run, signal, registrations, capture, sourceAttachments });
     if (this.#buf.length >= this.#flushCount) this.#flush();
     else if (!this.#timer) {
       this.#timer = setTimeout(() => this.#flush(), this.#flushMs);
@@ -521,7 +531,7 @@ export default class AgilelynxReporter implements Reporter {
     const all = this.#chain.then(() => {
       reportDone = true;
       return this.#captureChain;
-    });
+    }).then(() => this.#fileSourceChain);
     try {
       if ((await Promise.race([all.then(() => 'done' as const), timedOut])) === 'timeout' && !reportDone) {
         warn(`向应用补报运行结果超过 ${this.#endMs} ms，已放弃`);
@@ -551,8 +561,12 @@ export default class AgilelynxReporter implements Reporter {
             if (entry?.capture && run.capture && run.accepting) {
               const client = run.capture.client;
               const ref = entry.capture;
+              const sourceAttachments = entry.sourceAttachments;
               this.#captureChain = this.#captureChain.then(async () => {
-                if (run.accepting) await client.bind(ref, signal.seq, this.#endDeadline);
+                if (!run.accepting || !await client.bind(ref, signal.seq, this.#endDeadline) || !sourceAttachments?.length) return;
+                this.#fileSourceChain = this.#fileSourceChain
+                  .then(() => this.#registerFileSources(run, client, ref, signal.seq, sourceAttachments))
+                  .catch(() => {});
               });
             }
             for (const attachment of entry?.registrations ?? []) {
@@ -566,6 +580,28 @@ export default class AgilelynxReporter implements Reporter {
           }
         }, '上报用例信号失败', true);
       }
+    }
+  }
+
+  async #registerFileSources(run: RegisteredRun, client: FailureCaptureClient, ref: CaptureRef, seq: number,
+    attachments: SourceAttachments): Promise<void> {
+    const state = this.#bridge?.captureState;
+    if (!state || !run.accepting || !client.active()) return;
+    const sources = await readFailureFiles(state, ref, attachments, this.#endDeadline);
+    if (!sources) return;
+    for (const source of sources.files) {
+      if (!run.accepting || !client.active()) return;
+      const deadline = Math.min(sources.deadline, this.#endDeadline);
+      const digest = await digestFailureFile(source.path, source.pin, source.kind, deadline, source.producer, source.testTrace);
+      if (!digest || !run.accepting) continue;
+      if (digest.kind === 'screenshot' && digest.sha256 !== source.expectedSha256) continue;
+      if (digest.kind === 'trace' && !source.testTrace) {
+        if (!source.originalTrace) continue;
+        const original = await digestFailureFile(join(dirname(dirname(source.path)), 'trace.zip'), source.originalTrace,
+          'trace', Math.min(deadline, this.#endDeadline), source.producer);
+        if (original?.sha256 !== digest.sha256 || original.bytes !== digest.bytes) continue;
+      }
+      if (run.accepting) await client.registerFileSource(ref, seq, digest, Math.min(deadline, this.#endDeadline));
     }
   }
 

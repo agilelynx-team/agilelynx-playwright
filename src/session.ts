@@ -387,7 +387,8 @@ async function openAgilelynxSession(
     if (capture && grant && opened.captureUsage && opened.captureEvidence && workerIndex !== undefined) {
       const { captureUsage: usage, captureEvidence: proof } = opened;
       const verify = (deadline: number) => capture.confirmUsage(profile.id, proof, started.cdpEndpoint, usage, deadline);
-      bindCaptureWorker(session, capture.worker(grant, usage, parallelIndex, workerIndex, verify), started.cdpEndpoint);
+      bindCaptureWorker(session, capture.worker(grant, usage, parallelIndex, workerIndex, verify,
+        candidate?.capture?.fileSources === true), started.cdpEndpoint);
     }
     return session;
   } catch (e) {

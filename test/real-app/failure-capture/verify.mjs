@@ -13,15 +13,18 @@ import { AppClient } from '@agilelynx/playwright';
 import { verifyUsageIdentities } from './usage-evidence.mjs';
 import { applyControl, assertScopedTraffic, checkBoundary, controlModes, observationHosts, preflightApi3,
   readObservations } from './api3-controls.mjs';
+import { verifyFileSources } from './verify-file-sources.mjs';
 
 const exec = promisify(execFile);
 const config = fileURLToPath(new URL('./playwright.config.ts', import.meta.url));
 const opts = parseArgs({ options: { 'app-bin': { type: 'string' }, kernel: { type: 'string' }, witness: { type: 'string' },
   node: { type: 'string' }, 'playwright-cli': { type: 'string' }, 'stagger-starts': { type: 'boolean', default: false },
-  api3: { type: 'boolean', default: false }, boundary: { type: 'string' } } }).values;
+  api3: { type: 'boolean', default: false }, boundary: { type: 'string' }, files: { type: 'boolean', default: false },
+  'sample-timing': { type: 'boolean', default: false } } }).values;
 const api = opts.api3 ? 3 : 2;
 assert(!opts.boundary || (opts.api3 && !opts['stagger-starts'] && controlModes.includes(opts.boundary)),
   'Use a known --boundary together with --api3');
+assert(!opts.files || !opts.boundary, 'file source validation has its own positive and no-authorization runs');
 for (const name of ['app-bin', 'kernel', 'witness', 'node', 'playwright-cli']) opts[name] = await realpath(opts[name]);
 const digest = async (path) => createHash('sha256').update(await readFile(path)).digest('hex');
 const syntheticSecret = /m3-[a-z]+-[a-f0-9-]{36}/;
@@ -110,7 +113,16 @@ usages=[dict(row) for row in con.execute('SELECT u.id,u.project,u.worker_index,u
 for row in usages:
     row['usageFingerprint']=hashlib.sha256(row.pop('id').encode()).hexdigest()
 stages=[dict(row) for row in con.execute('SELECT s.attempt,length(s.ciphertext) AS encrypted_bytes,s.expires_at-s.issued_at AS retention,b.seq,rs.status AS signal_status,rs.test_id,rs.retry,rs.parallel_index,u.worker_index,u.profile_id,c.run_id FROM failure_capture_stages s JOIN failure_captures c ON c.id=s.capture_id JOIN failure_capture_usages u ON u.id=s.usage_id LEFT JOIN failure_capture_bindings b ON b.stage_id=s.id LEFT JOIN run_signals rs ON rs.run_id=c.run_id AND rs.seq=b.seq')]
-print(json.dumps(dict(runs=runs,usages=usages,stages=stages)))`;
+result=dict(runs=runs,usages=usages,stages=stages)
+if len(sys.argv)>4 and sys.argv[4]=='files':
+    result['fileSources']=[dict(row) for row in con.execute('''SELECT f.seq,f.kind,f.capture_id as capture,b.stage_id as stage,
+        c.run_id as run,length(f.sealed) as file_seal,length(b.source_proof) as source_seal,
+        u.worker_index as worker,rs.parallel_index as slot,rs.retry,rs.test_id,rs.status as signal_status
+        FROM failure_capture_file_sources f
+        JOIN failure_capture_bindings b ON b.capture_id=f.capture_id AND b.seq=f.seq
+        JOIN failure_capture_stages s ON s.id=b.stage_id JOIN failure_capture_usages u ON u.id=s.usage_id
+        JOIN failure_captures c ON c.id=f.capture_id JOIN run_signals rs ON rs.run_id=c.run_id AND rs.seq=f.seq''')]
+print(json.dumps(result))`;
 
 const scratch = await mkdtemp(join(tmpdir(), 'agilelynx-package-m3-'));
 const sites = [site(), site()];
@@ -190,8 +202,10 @@ try {
       AGILELYNX_ENV: spec, M3_ALLOWED: origins[0], M3_FOREIGN: origins[1], M3_APP_ORIGIN: appOrigin,
       M3_PHASE: phase,
       ...(opts['stagger-starts'] ? { M3_START_GATE: join(output, 'protected-start-in-progress') } : {}),
-      ...(opts.api3 ? { NODE_OPTIONS: '--import=' + new URL('./observe-api3.mjs', import.meta.url).href,
+      ...(opts.api3 || opts.files ? { NODE_OPTIONS: '--import=' + new URL('./observe-api3.mjs', import.meta.url).href,
         M3_API3_HOSTS: observationHosts(host, replacement) } : {}),
+      ...(opts.files ? { M3_CHECK_FILE_STOP: '1' } : {}),
+      ...(opts['sample-timing'] ? { M3_SAMPLE_TIMING: observations } : {}),
       ...(opts.boundary ? { M3_CONTROL_RELEASE: release, M3_CONTROL_MODE: opts.boundary } : {}),
       M3_HOST_PID: String(host.child.pid), M3_WITNESS: opts.witness, M3_KERNEL: opts.kernel, M3_OBSERVATIONS: observations,
       M3_TEST_OUTPUT: join(output, 'artifacts'), PLAYWRIGHT_JSON_OUTPUT_FILE: report,
@@ -234,12 +248,17 @@ try {
       'test output contained a fixture credential or captured value');
     const result = JSON.parse(resultText);
     const entries = await readObservations(observations);
+    if (opts['sample-timing'] && granted) {
+      const timing = entries.filter(row => row.type === 'sample-timing');
+      assert(timing.some(row => row.event === 'sample-budget'), 'diagnostic install has no sampling instrumentation');
+      note('sample-timing', { events: timing });
+    }
     const cases = entries.filter(({ type }) => type === 'case');
     const starts = entries.filter(({ type }) => type === 'start');
     const stages = entries.filter(({ type }) => type === 'stage');
     const confirmations = entries.filter(({ type }) => type === 'confirmation');
     const { stdout } = await exec('python3', ['-B', '-c', databaseCheck, join(data, 'agilelynx.db'), output,
-      opts.boundary === 'host-stopped' ? 'closed' : 'live']);
+      opts.boundary === 'host-stopped' ? 'closed' : 'live', ...(opts.files ? ['files'] : [])]);
     const persisted = JSON.parse(stdout);
     if (opts.boundary) {
       if (replacement) {
@@ -280,6 +299,21 @@ try {
         shared, distinct, nativeCookieMissing, cookieValues }) => ({ status, workerIndex, parallelIndex, retry,
         pageLabels: pages.map(({ label }) => label), origins, missing, exact, shared, distinct, nativeCookieMissing, cookieValues })),
     });
+    if (opts.files) {
+      const packageFile = fileURLToPath(new URL('../node_modules/playwright-core/package.json', import.meta.url));
+      const expectedTraceVersion = JSON.parse(await readFile(packageFile, 'utf8')).version;
+      const sources = await verifyFileSources({ api, granted, entries, report: result, stored: persisted.fileSources, output, expectedTraceVersion });
+      if (granted) {
+        for (const name of ['agilelynx.db', 'agilelynx.db-wal']) {
+          const raw = await readFile(join(data, name)).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return Buffer.alloc(0);
+          });
+          assert(sources.files.every(file => !raw.includes(file.sha256)), 'file source digest appeared as database plaintext');
+        }
+      }
+      note('real-file-sources', { api, phase, ...sources });
+    }
     assert.equal(cases.length, 4, 'unexpected number of attempts in installed tests');
     assert.equal(starts.length, 4, 'unexpected number of actual starts');
     assert.equal(new Set(first.map(({ slot }) => slot)).size, 2);
