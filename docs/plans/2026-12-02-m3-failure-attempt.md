@@ -141,4 +141,8 @@ wire v1 schema 和向量沿 §2。原复验命令追加 `--api3` 执行未错开
 
 锁定 Playwright 1.64.1 的公开配置不能在录制前为普通测试的原始失败 Trace 排除路径。关闭源码、附件、截图和快照后，普通断言和 runner 超时仍保留 runner 步骤／错误及浏览器调用栈路径。原生 Trace 优先和登记契约延续。[五组对照、可复跑入口及原件摘要](../spikes/2026-12-04-m3-native-trace-paths.md)
 
-App `95a8327` 的有限正例保留。App `285648057456685eebae8d3a1c39a8494beba51d` 已交 macOS 主窗报告 Trace 选择和预览接线，协调独立复核进行中。生产方依据为同提交的 `docs/cross-repo/failure-bundle-archive.md` M3.3 与 `docs/cross-repo/m3-failure-capture/file-sources.md`。普通断言、真实服务器响应、多动作和 dev 内核请求头仍待实证。若有上游录制前路径控制，包需固定生产方版本并交同组原件。API3 采样异常沿 §4。
+协调已接收包 `def70405fc3843e4bbcac4ff8c2aa95ceb4d6bd6` 的调研子项。独立复核比对 10 项输入和 8 份原始 ZIP 的长度与摘要，逐件运行只读检查器，结果与固定清单一致。复核沿用五组原始录制，文案与差异检查通过。
+
+协调已接收 App `285648057456685eebae8d3a1c39a8494beba51d` 的 macOS 主窗 Trace 选择与预览接线子项。独立复核通过 82 项 Rust、369 项前端和 11 项契约检查，以及真实 WKWebView、主窗 IPC 与程序注入文件面板结果的联验。该联验覆盖原字节的查看与导出。生产方依据为同提交的 `docs/cross-repo/failure-bundle-archive.md` M3.3 与 `docs/cross-repo/m3-failure-capture/file-sources.md`。
+
+App `95a8327` 的有限正例保留。真实报告页和系统文件面板操作由 App 继续验收，常规 Trace 内容准入由 App 提出待决方案。普通断言、真实服务器响应、多动作和 dev 内核请求头仍待实证。若有上游录制前路径控制，包需固定生产方版本并交同组原件。M3.4 带身份打开现场和 §4 的 API3 采样异常仍开放。
