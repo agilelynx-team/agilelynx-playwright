@@ -37,7 +37,8 @@ API2 集成使用回环假 App、两个测试 Chromium 与合成页面状态。�
 - [x] 在 `src/index.ts` 的两个 teardown 入口接同一失败尝试。采样在实际时槽余量、原 Usage、顶层文档和精确 origin 通过核验后执行。阶段只采 `sessionStorage` 和 `localStorage`，Cookie 以缺项保存。
 - [x] 在固定 tarball 和真实 API2 宿主上验证失败、成功重试、同源双页、授权与原退出码。正向对照只由夹具错开首个带扩展的 start。
 - [x] 默认双 worker 的 API2 Usage 缺失已用 App 固定修订复验。
-- [ ] 用提供 M3 授权的个人 API3 隔离宿主联验。权限、销毁、真实导出、trace 归属及重放按各自门禁验收。
+- [x] 用个人 API3 授权隔离宿主验证实际页面采集的诊断对照和五项独立失效边界。
+- [ ] 复验个人 API3 未错开的双 worker Usage。权限、销毁、真实导出、trace 归属及重放按各自门禁验收。
 
 ### 固定产物和复跑入口
 
@@ -73,4 +74,23 @@ App `af34c12521cd9d9857d679a52bc8378be8ceb055` 将实例表短暂锁争用在原
 
 三轮驱动均退出 0。每轮两次首发的客户端请求到响应头区间重叠约 426、431、436 ms。每轮四次 start 均为 200，四份返回 Usage 与四份持久化记录一一匹配，七次同键确认保留原 Usage，三个失败各有一份 Stage 201 和原 signal 的 Bind。每轮无授权对照均为 4 次 start、0 Usage、0 Stage、0 Bind。六次 Playwright 均保留原退出码 1，实测 reporter `onEnd` 为 3 至 10 ms。自有浏览器 CDP 与 App 监听均关闭，宿主退出 0，私有目录已移除。
 
-一次中间复验发现 Playwright 将同一用例的重试分给另一个可用槽。驱动随后按每次实际 `parallelIndex` 核对应 Profile，并独立核用例和重试身份。Usage 摘要比对的两项负控，以及 Node、C 见证器和措辞检查通过。个人 API3 M3 仍待 App 提供授权夹具。
+一次中间复验发现 Playwright 将同一用例的重试分给另一个可用槽。驱动随后按每次实际 `parallelIndex` 核对应 Profile，并独立核用例和重试身份。Usage 摘要比对的两项负控，以及 Node、C 见证器和措辞检查通过。
+
+### 匿名个人 API3 真实消费
+
+固定 App `7ef30493649b7acc2600ca47a63a8eaa76170984`、原 `fde82e8` tarball、Node 20.19.0、Playwright 1.64.0 和 dev M152。固定 App 用独立 Git 归档与 `test-util,dev-seed` 构建。显式 `serve-fixture --fixture-capture-api3 1` 开启匿名个人 API3 测试入口，使用正常 discovery、真实 context 及一次性私有 grant。默认同一宿主仍为 API2。
+
+| App 输入 | SHA-256 |
+| --- | --- |
+| 源码 Git 归档 | `832b3732246d8a9abc8d7dc53e160d0f8442b1ff63b419a6afb43785fa9e065d` |
+| `agilelynx-headless` | `6aeead2dc400cc3ae5c8794b03be55769e3dc62049714dcc7c24a051c05566cc` |
+| `docs/cross-repo/m3-failure-capture/README.md` | `1f0ec9ad901e38f04241154bc31b6fb064da152334df445f072346beda21d140` |
+| `docs/cross-repo/m3-failure-capture/api3-host.vectors.json` | `4c90a5c0254f360dda7ae0a63ca0143de3a19b474f242a964673e6f11d05e142` |
+
+wire v1 schema 和向量沿 §2。原复验命令追加 `--api3` 执行未错开的双 worker 验收。追加 `--stagger-starts` 运行诊断对照。单项负控追加 `--boundary` 及 `revoked`、`claim-stopped`、`discovery-missing`、`context-changed` 或 `host-stopped`，每项新建独立宿主和目录。
+
+- **未错开 · FAIL。** 两次复现的首发客户端区间分别重叠约 418、363 ms。两次各有 4 个 Start 200。同为槽 0、worker 0、retry 0 返回 `failureCapture:null`，落库各 3 Usage、2 Stage 201、2 Bind。原 Playwright 退出 1，驱动按四份 Usage 门禁退出 1。无授权对照均为四次启动、零 Usage／Stage／Bind。App 负责定位 scoped 签发和确认，候选源码仍含一次性实例证明探测。
+- **错开诊断。** 四次启动各返回独立 Usage，与四条持久化记录一一匹配。七次确认逐项匹配原 attempt、Profile、instance、claim、CDP 与 Usage。有三条 Stage 201 和三条原 signal 的 Bind 200。同源双页、成功重试跳过采集、另一精确 origin 和关闭页面的缺项均通过。Stage 和 Bind 的最长客户端至响应头耗时约 2.2、3.3 ms，直接测得 reporter 收尾约 23 ms，原 Playwright 退出 1，驱动退出 0。
+- **独立失效。** 撤销项目采集资格后原 CDP 仍实际返回 M152 版本，新 Stage 被拒绝 409。错 context 和未授权精确 origin 各返回 403。用原 claim 完成 stop 后 CDP 关闭，新 Stage 为 409。发现入口缺失、换到确实返回不同 context 的第二真实宿主、原宿主 SIGTERM 三项同样通过。五项各仅有一次真实 start、零包 Stage／Bind 请求与零落库 Stage，原退出码均为 1。第二宿主无启动、无 run、无 Usage，前后两宿主的自有进程和目录均清理。
+
+范围限匿名个人 dev API3。团队、A5 和尚未启用的 trace／screenshot 文件来源另行验收。

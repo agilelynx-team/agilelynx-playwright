@@ -11,18 +11,25 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { AppClient } from '@agilelynx/playwright';
 import { verifyUsageIdentities } from './usage-evidence.mjs';
+import { applyControl, assertScopedTraffic, checkBoundary, controlModes, observationHosts, preflightApi3,
+  readObservations } from './api3-controls.mjs';
 
 const exec = promisify(execFile);
 const config = fileURLToPath(new URL('./playwright.config.ts', import.meta.url));
 const opts = parseArgs({ options: { 'app-bin': { type: 'string' }, kernel: { type: 'string' }, witness: { type: 'string' },
-  node: { type: 'string' }, 'playwright-cli': { type: 'string' }, 'stagger-starts': { type: 'boolean', default: false } } }).values;
+  node: { type: 'string' }, 'playwright-cli': { type: 'string' }, 'stagger-starts': { type: 'boolean', default: false },
+  api3: { type: 'boolean', default: false }, boundary: { type: 'string' } } }).values;
+const api = opts.api3 ? 3 : 2;
+assert(!opts.boundary || (opts.api3 && !opts['stagger-starts'] && controlModes.includes(opts.boundary)),
+  'Use a known --boundary together with --api3');
 for (const name of ['app-bin', 'kernel', 'witness', 'node', 'playwright-cli']) opts[name] = await realpath(opts[name]);
 const digest = async (path) => createHash('sha256').update(await readFile(path)).digest('hex');
 const syntheticSecret = /m3-[a-z]+-[a-f0-9-]{36}/;
 const profiles = ['M3 capture A', 'M3 capture B'];
 const note = (check, facts) => console.log(JSON.stringify({ check, ...facts }));
 const isolatedEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-  !key.startsWith('AGILELYNX_') && !key.startsWith('PLAYWRIGHT_') && !key.startsWith('PW_')));
+  !key.startsWith('AGILELYNX_') && !key.startsWith('PLAYWRIGHT_') && !key.startsWith('PW_') &&
+  !key.startsWith('M3_') && key !== 'NODE_OPTIONS'));
 
 function site() {
   const digests = new Map();
@@ -35,7 +42,7 @@ function site() {
       request.on('end', () => {
         try {
           const { attempt, page, session, local } = JSON.parse(raw);
-          if (!/^(ordinary|authorized)-[0-9]+-[01]$/.test(attempt) ||
+          if (!/^(ordinary|authorized|boundary)-[0-9]+-[01]$/.test(attempt) ||
               !['main', 'sibling', 'context', 'foreign', 'closed'].includes(page) ||
               ![session, local].every((hash) => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) ||
               digests.has(`${attempt}/${page}`)) throw Error();
@@ -56,8 +63,8 @@ function site() {
   return { server, digests };
 }
 
-function launch(binary, args, env, stdio = 'ignore') {
-  const child = spawn(binary, args, { env, stdio });
+function launch(binary, args, env, stdio = 'ignore', detached = false) {
+  const child = spawn(binary, args, { env, stdio, detached });
   const closed = new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', (code, signal) => resolve({ code, signal }));
@@ -89,7 +96,14 @@ for path in artifacts.rglob('*'):
                 assert not pattern.search(zipped.read(entry)), 'synthetic captured value leaked into a trace member'
 for file in (database, database.with_name(database.name+'-wal')):
     if file.exists(): assert not pattern.search(file.read_bytes()), 'synthetic captured value is plaintext in the App database'
-con=sqlite3.connect(database.as_uri()+'?mode=ro', uri=True)
+assert database.is_file(), 'owned fixture database is missing'
+if sys.argv[3] == 'closed':
+    wal=database.with_name(database.name+'-wal')
+    assert not wal.exists() or wal.stat().st_size == 0, 'cannot observe a closed database with uncheckpointed WAL'
+    database_uri=database.as_uri()+'?mode=ro&immutable=1'
+else:
+    database_uri=database.as_uri()+'?mode=ro'
+con=sqlite3.connect(database_uri, uri=True)
 con.row_factory=sqlite3.Row
 runs=[dict(row) for row in con.execute('SELECT id,status FROM runs ORDER BY rowid')]
 usages=[dict(row) for row in con.execute('SELECT u.id,u.project,u.worker_index,u.parallel_index,u.profile_id,u.kernel_build,u.chromium_version,u.revoked,c.run_id FROM failure_capture_usages u JOIN failure_captures c ON c.id=u.capture_id')]
@@ -101,77 +115,164 @@ print(json.dumps(dict(runs=runs,usages=usages,stages=stages)))`;
 const scratch = await mkdtemp(join(tmpdir(), 'agilelynx-package-m3-'));
 const sites = [site(), site()];
 const servers = sites.map(({ server }) => server);
-let host;
-let appOrigin;
+const owned = [];
+let restore;
+async function closeFixture(host) {
+  if (host.child.exitCode === null && host.child.signalCode === null) host.child.kill('SIGTERM');
+  const exited = await Promise.race([host.closed, delay(15_000, undefined, { ref: false })]);
+  if (!exited) {
+    host.child.kill('SIGKILL');
+    await host.closed;
+    throw Error('owned App fixture did not stop normally');
+  }
+  assert.deepEqual(exited, { code: 0, signal: null });
+  if (host.origin) await assert.rejects(fetch(host.origin + '/api/v1/status', { signal: AbortSignal.timeout(2000) }),
+    error => error.cause?.code === 'ECONNREFUSED');
+}
 try {
   const origins = await Promise.all(servers.map(async (server) => {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     return `http://127.0.0.1:${server.address().port}`;
   }));
-  const isolated = join(scratch, 'host');
-  await mkdir(isolated, { mode: 0o700 });
-  host = launch(opts['app-bin'], ['serve-fixture', '--kernel', opts.kernel, ...profiles.flatMap((profile) => ['--profile', profile]),
-    '--failure-capture-origin', origins[0]], { ...isolatedEnv, AGILELYNX_TEAM_FIXTURE_ROOT: isolated,
-    AGILELYNX_TEAM_LOCAL: '1', AGILELYNX_API_BASE: 'http://127.0.0.1:9' });
-  const data = join(isolated, 'desktop', 'data');
-  const client = await eventually(() => AppClient.connect(data, { timeoutMs: 500 }), 'owned API discovery failed');
-  assert.equal(client.apiVersion, 2);
-  const port = (await readFile(join(data, 'api_port'), 'utf8')).trim();
-  assert(/^[0-9]{1,5}$/.test(port));
-  appOrigin = `http://127.0.0.1:${port}`;
-  const grant = (await readFile(join(data, 'failure_capture_grant'), 'utf8')).trim();
-  const bearer = (await readFile(join(data, 'api_token'), 'utf8')).trim();
-  assert(/^[a-f0-9-]{36}$/.test(grant));
-  const appProfiles = await client.profiles();
+  async function fixture(name) {
+    const isolated = join(scratch, name);
+    await mkdir(isolated, { mode: 0o700 });
+    const host = { ...launch(opts['app-bin'], ['serve-fixture', '--kernel', opts.kernel,
+      ...profiles.flatMap(profile => ['--profile', profile]), '--failure-capture-origin', origins[0],
+      ...(opts.api3 ? ['--fixture-capture-api3', '1'] : [])],
+    { ...isolatedEnv, AGILELYNX_TEAM_FIXTURE_ROOT: isolated, AGILELYNX_TEAM_LOCAL: '1', AGILELYNX_API_BASE: 'http://127.0.0.1:9' }),
+    name, data: join(isolated, 'desktop', 'data') };
+    owned.push(host);
+    host.client = await eventually(() => AppClient.connect(host.data, { timeoutMs: 500 }), 'owned API discovery failed');
+    assert.equal(host.client.apiVersion, api);
+    const port = (await readFile(join(host.data, 'api_port'), 'utf8')).trim();
+    assert(/^[0-9]{1,5}$/.test(port));
+    host.origin = `http://127.0.0.1:${port}`;
+    host.grant = (await readFile(join(host.data, 'failure_capture_grant'), 'utf8')).trim();
+    host.token = (await readFile(join(host.data, 'api_token'), 'utf8')).trim();
+    assert(/^[a-f0-9-]{36}$/.test(host.grant));
+    host.scope = await host.client.workspace();
+    host.context = host.scope?.contextId;
+    host.workspace = host.scope?.workspaceId;
+    return host;
+  }
+
+  const host = await fixture('original');
+  const { client, data, grant, token: bearer, scope, origin: appOrigin } = host;
+  const replacement = opts.boundary === 'context-changed' ? await fixture('replacement') : undefined;
+  const appProfiles = await (scope ?? client).profiles();
+  if (opts.api3) {
+    const context = await fetch(appOrigin + '/api/v1/context', { headers: { authorization: 'Bearer ' + bearer },
+      signal: AbortSignal.timeout(5000) });
+    assert.equal(context.status, 200);
+    const identity = await context.json();
+    assert(identity.accountId === null && identity.accountContextId === scope.contextId && identity.personalWorkspaceId === scope.workspaceId);
+    assert.equal((await client.status()).capabilities, undefined);
+    await preflightApi3(host);
+    note('scoped-handshake', { api, anonymousPersonal: true, team: false, legacyCapability: 404,
+      missingBearer: 401, missingAndWrongContext: 403 });
+  }
   assert.deepEqual(appProfiles.map(({ name }) => name).sort(), profiles);
   const profileBySlot = profiles.map(name => appProfiles.find(profile => profile.name === name).id);
   const spec = join(scratch, 'm3.env.json');
   await writeFile(spec, JSON.stringify({ version: 1, name: 'M3 capture', kernelMajor: 152, profiles }), { mode: 0o600 });
 
-  for (const granted of [false, true]) {
-    const output = join(scratch, granted ? 'authorized' : 'ordinary');
-    const phase = granted ? 'authorized' : 'ordinary';
+  for (const granted of opts.boundary ? [true] : [false, true]) {
+    const phase = opts.boundary ? 'boundary' : granted ? 'authorized' : 'ordinary';
+    const output = join(scratch, phase);
     await mkdir(output, { mode: 0o700 });
     const observations = join(output, 'observations.jsonl');
     const report = join(output, 'report.json');
+    const release = join(output, 'continue');
     const child = launch(opts.node, [opts['playwright-cli'], 'test', '-c', config], {
       ...isolatedEnv, ...(granted ? { AGILELYNX_FAILURE_CAPTURE_GRANT: grant } : {}), AGILELYNX_APP_DATA_DIR: data,
       AGILELYNX_ENV: spec, M3_ALLOWED: origins[0], M3_FOREIGN: origins[1], M3_APP_ORIGIN: appOrigin,
       M3_PHASE: phase,
       ...(opts['stagger-starts'] ? { M3_START_GATE: join(output, 'protected-start-in-progress') } : {}),
+      ...(opts.api3 ? { NODE_OPTIONS: '--import=' + new URL('./observe-api3.mjs', import.meta.url).href,
+        M3_API3_HOSTS: observationHosts(host, replacement) } : {}),
+      ...(opts.boundary ? { M3_CONTROL_RELEASE: release } : {}),
       M3_HOST_PID: String(host.child.pid), M3_WITNESS: opts.witness, M3_KERNEL: opts.kernel, M3_OBSERVATIONS: observations,
       M3_TEST_OUTPUT: join(output, 'artifacts'), PLAYWRIGHT_JSON_OUTPUT_FILE: report,
-    }, ['ignore', 'pipe', 'pipe']);
+    }, ['ignore', 'pipe', 'pipe'], true);
     const runs = [];
     child.child.stdout.on('data', (chunk) => runs.push(chunk));
     child.child.stderr.on('data', (chunk) => runs.push(chunk));
-    const timeout = setTimeout(() => child.child.kill('SIGTERM'), 100_000);
-    try { assert.deepEqual(await child.closed, { code: 1, signal: null }, 'installed Playwright did not preserve exit 1'); }
-    finally { clearTimeout(timeout); }
+    let timeout;
+    const deadline = new Promise((_, reject) => { timeout = setTimeout(() => reject(Error('owned Playwright timed out')), 100_000); });
+    let control;
+    try {
+      if (opts.boundary) {
+        control = await applyControl({ mode: opts.boundary, host, replacement, data, path: observations,
+          ownedOrigin: origins[0], foreignOrigin: origins[1], stopHost: () => closeFixture(host),
+          rememberRestore: callback => { restore = callback; } });
+        note('scope-control', control);
+        await writeFile(release, '', { mode: 0o600, flag: 'wx' });
+      }
+      assert.deepEqual(await Promise.race([child.closed, deadline]), { code: 1, signal: null },
+        'installed Playwright did not preserve exit 1');
+    } finally {
+      clearTimeout(timeout);
+      if (child.child.exitCode === null && child.child.signalCode === null) {
+        child.child.kill('SIGTERM');
+        const closed = await Promise.race([child.closed, delay(8_000, undefined, { ref: false })]);
+        if (!closed) {
+          try { process.kill(-child.child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+          await child.closed;
+        }
+      }
+      if (restore) {
+        await restore();
+        restore = undefined;
+      }
+    }
     const consoleText = Buffer.concat(runs).toString('utf8');
-    assert(!consoleText.includes(grant) && !consoleText.includes(bearer) && !syntheticSecret.test(consoleText));
     const resultText = await readFile(report, 'utf8');
-    assert(!resultText.includes(grant) && !resultText.includes(bearer) && !syntheticSecret.test(resultText));
+    const privateValues = owned.flatMap(item => [item.grant, item.token]);
+    assert([consoleText, resultText].every(raw => !privateValues.some(value => raw.includes(value)) && !syntheticSecret.test(raw)),
+      'test output contained a fixture credential or captured value');
     const result = JSON.parse(resultText);
-    const entries = (await readFile(observations, 'utf8')).trim().split('\n').map(JSON.parse);
+    const entries = await readObservations(observations);
     const cases = entries.filter(({ type }) => type === 'case');
     const starts = entries.filter(({ type }) => type === 'start');
     const stages = entries.filter(({ type }) => type === 'stage');
     const confirmations = entries.filter(({ type }) => type === 'confirmation');
-    const { stdout } = await exec('python3', ['-B', '-c', databaseCheck, join(data, 'agilelynx.db'), output]);
+    const { stdout } = await exec('python3', ['-B', '-c', databaseCheck, join(data, 'agilelynx.db'), output,
+      opts.boundary === 'host-stopped' ? 'closed' : 'live']);
     const persisted = JSON.parse(stdout);
+    if (opts.boundary) {
+      if (replacement) {
+        const proof = await exec('python3', ['-B', '-c', databaseCheck, join(replacement.data, 'agilelynx.db'), output, 'live']);
+        assert.deepEqual(JSON.parse(proof.stdout), { runs: [], usages: [], stages: [] });
+        assert((await replacement.scope.profiles()).every(profile => !profile.running));
+      }
+      const summary = checkBoundary({ mode: opts.boundary, entries, report: result, resultText, persisted, replacement });
+      note('scope-control-result', { mode: opts.boundary, ...summary });
+      continue;
+    }
+    if (opts.api3) {
+      const traffic = assertScopedTraffic(entries);
+      assert.equal(traffic.filter(row => row.route === 'profiles/:id/start' && row.method === 'POST').length, 4);
+      assert.equal(traffic.filter(row => row.route === 'runs/:id/failure-capture/authorize').length, granted ? 1 : 0);
+      if (!granted) assert(!traffic.some(row => row.route.includes('failure-capture')));
+    }
     const binds = persisted.stages.filter(({ seq }) => Number.isInteger(seq)).length;
     const first = cases.filter(({ retry }) => retry === 0);
     const firstStarts = starts.filter(({ worker }) => first.some((item) => item.worker === worker));
     const firstStartOverlapMs = firstStarts.length === 2 ?
       Math.min(...firstStarts.map(({ headersAt }) => headersAt)) - Math.max(...firstStarts.map(({ sentAt }) => sentAt)) : undefined;
+    const stageReplies = entries.filter(row => row.type === 'api3-response' && /failure-capture\/stages\//.test(row.route));
+    const bindReplies = entries.filter(row => row.type === 'api3-response' && /failure-capture\/bindings\//.test(row.route));
     const retries = cases.filter(({ retry }) => retry === 1);
     const retrySlotChanges = retries.filter(row => first.some(original =>
       original.testId === row.testId && original.slot !== row.slot)).length;
-    note('real-api2-run-observation', { phase, startSchedule: granted && opts['stagger-starts'] ? 'fixture-staggered' : 'normal',
+    note(`real-api${api}-run-observation`, { phase, startSchedule: granted && opts['stagger-starts'] ? 'fixture-staggered' : 'normal',
       starts: starts.length, nullUsage: starts.filter(({ hasUsage }) => !hasUsage).length,
       persistedUsages: persisted.usages.length, stages: stages.length, binds, firstStartOverlapMs, retrySlotChanges,
+      ...(opts.api3 ? { stageHttp: stageReplies.map(row => row.status), bindHttp: bindReplies.map(row => row.status),
+        largestStageHeadersMs: stageReplies.length ? Math.max(...stageReplies.map(row => row.responseHeadersMs)) : undefined,
+        largestBindHeadersMs: bindReplies.length ? Math.max(...bindReplies.map(row => row.responseHeadersMs)) : undefined } : {}),
       startOutcomes: starts.map(({ hasUsage, slot, worker, status }) => ({ hasUsage, slot, worker, status,
         retry: cases.find((item) => item.worker === worker)?.retry })),
       stageOutcomes: stages.map(({ status, attempt: { workerIndex, parallelIndex, retry } }) => ({ status, workerIndex, parallelIndex, retry })),
@@ -201,6 +302,12 @@ try {
     assert.equal(result.stats.unexpected, 1);
     assert(resultText.includes('M3 original retry sentinel') && resultText.includes('M3 original context sentinel'));
     assert.equal(stages.length, granted ? 3 : 0);
+    if (opts.api3) {
+      assert.equal(stageReplies.length, stages.length);
+      assert.equal(bindReplies.length, binds);
+      assert(stageReplies.every(row => row.status === 201 && row.responseHeadersMs <= 2000));
+      assert(bindReplies.every(row => row.status === 200 && row.responseHeadersMs <= 1000));
+    }
     assert(confirmations.every(({ exact, sameEndpoint }) => exact && sameEndpoint));
     if (!granted) assert.equal(confirmations.length, 0);
     if (granted) {
@@ -245,7 +352,7 @@ try {
         assert(stage.run_id === runId && stage.signal_status === 'failed' && stage.encrypted_bytes > 28 && stage.retention === 86_400);
       }
     }
-    note(granted ? 'real-api2-authorized' : 'real-api2-no-grant', { starts: starts.length, workers: 2,
+    note(`real-api${api}-${granted ? 'authorized' : 'no-grant'}`, { starts: starts.length, workers: 2,
       returnedUsages: starts.filter(({ hasUsage }) => hasUsage).length, expectedExit: 1, stages: stages.length,
       binds, exactConfirmations: confirmations.length, persistedUsageIdentitiesMatched: granted,
       reporterMs: Math.round(timed[0].elapsed),
@@ -254,18 +361,8 @@ try {
   note('fixed-executables', { kernel: await digest(opts.kernel), app: await digest(opts['app-bin']) });
 } finally {
   try {
-    if (host) {
-      if (host.child.exitCode === null && host.child.signalCode === null) host.child.kill('SIGTERM');
-      const exited = await Promise.race([host.closed, delay(15_000, undefined, { ref: false })]);
-      if (!exited) {
-        host.child.kill('SIGKILL');
-        await host.closed;
-        throw Error('owned App fixture did not stop normally');
-      }
-      assert.deepEqual(exited, { code: 0, signal: null });
-      if (appOrigin) await assert.rejects(fetch(appOrigin + '/api/v1/status', { signal: AbortSignal.timeout(2000) }),
-        error => error.cause?.code === 'ECONNREFUSED');
-    }
+    const closed = await Promise.allSettled(owned.map(closeFixture));
+    for (const result of closed) if (result.status === 'rejected') throw result.reason;
   } finally {
     await Promise.all(servers.filter((server) => server.listening).map((server) => new Promise((resolve) => {
       server.closeAllConnections();
@@ -273,5 +370,6 @@ try {
     })));
     await rm(scratch, { recursive: true, force: true });
   }
-  note('cleanup', { hostExit: host?.child.exitCode, listenerClosed: !!appOrigin, privateDirectoryRemoved: true });
+  note('cleanup', { hostExit: owned[0]?.child.exitCode, listenerClosed: !!owned[0]?.origin, privateDirectoryRemoved: true,
+    ...(owned.length > 1 ? { replacementExit: owned[1].child.exitCode, replacementListenerClosed: true } : {}) });
 }
