@@ -15,6 +15,7 @@ function fakeFailureCapture(app: FakeApp, runId: string, origin: string, major: 
   const captureId = randomUUID();
   const grantId = randomUUID();
   const usage = new Map<string, CaptureLaunch>();
+  const issuedLaunches = new Map<string, string>();
   const staged = new Map<string, CaptureAttempt & { snapshot: CaptureSnapshot }>();
   const bound = new Map<number, string>();
   const expiry = Math.floor(Date.now() / 1000) + 180;
@@ -29,9 +30,10 @@ function fakeFailureCapture(app: FakeApp, runId: string, origin: string, major: 
   app.intercept('POST', '/profiles/:id/start', ({ body, path }, reply) => {
     const launch = (body as { failureCapture?: CaptureLaunch })?.failureCapture;
     const slot = path.includes('p-a') ? 0 : 1;
-    const id = randomUUID();
+    const id = (launch && issuedLaunches.get(launch.launchId)) ?? randomUUID();
     if (launch && launch.captureId === captureId && launch.runId === runId && launch.project === 'capture' && launch.parallelIndex === slot) {
       usage.set(id, launch);
+      issuedLaunches.set(launch.launchId, id);
     }
     json(reply, 200, { cdpReady: true, cdpEndpoint: browsers[slot]!.endpoint, kernelBuild: 0, chromiumVersion: `${major}.0.0.0`,
       warnings: [], ...(launch && { failureCapture: usage.has(id) ? { usageId: id, expiresAt: expiry } : null }) });
@@ -158,7 +160,7 @@ for (const withCapture of [false, true]) test(`synthetic first teardown preserve
         expect(signals.find((signal) => signal.seq === seq)).toMatchObject({ status: 'failed', retry: stage.retry,
           testId: stage.testId, parallelIndex: stage.parallelIndex });
         const suffixes = stage.snapshot.pages.map((page) => page.sessionStorage.key?.slice(storageMark.length));
-        expect(suffixes).toEqual(stage.testId === initial[0].testId ? ['main', 'sibling'] : ['context']);
+        expect(suffixes).toEqual(stage.testId === initial[0].testId ? ['main', 'sibling'] : ['context', 'broken']);
       }
     } else expect(app.requests.some(({ path }) => path.includes('failure-capture'))).toBe(false);
     const errorContexts = await Promise.all(attachments.filter(({ name }) => name === 'error-context')

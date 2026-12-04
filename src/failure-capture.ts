@@ -35,6 +35,7 @@ export interface CaptureLaunch {
   workerIndex: number;
 }
 export interface CaptureUsage { usageId: string; expiresAt: number }
+export type CaptureLaunchEvidence = { request: unknown } | { launchId: string; instanceId: string; claimId: string };
 export interface CaptureAttempt {
   caseAttemptId: string;
   project: string;
@@ -53,13 +54,17 @@ export interface CaptureSnapshot {
 export interface CaptureRef { version: 1; runId: string; captureId: string; stageId: string; attempt: CaptureAttempt }
 export interface CaptureWorker {
   active(): boolean;
+  verify(deadline: number): Promise<boolean>;
   origins: readonly string[];
   stage(attempt: CaptureAttempt, snapshot: CaptureSnapshot, cleanupDeadline: number): Promise<CaptureRef | undefined>;
 }
 export class CaptureLaunchNotSent extends Error {}
-const captureWorkers = new WeakMap<object, CaptureWorker>();
-export function bindCaptureWorker(session: object, capture: CaptureWorker): void { captureWorkers.set(session, capture); }
-export function failureCaptureForSession(session: object): CaptureWorker | undefined { return captureWorkers.get(session); }
+const captureWorkers = new WeakMap<object, { capture: CaptureWorker; endpoint: string }>();
+export function bindCaptureWorker(session: object, capture: CaptureWorker, endpoint: string): void {
+  captureWorkers.set(session, { capture, endpoint });
+}
+export function failureCaptureForSession(session: object): CaptureWorker | undefined { return captureWorkers.get(session)?.capture; }
+export function failureCaptureEndpoint(session: object): string | undefined { return captureWorkers.get(session)?.endpoint; }
 
 type Dict = Record<string, unknown>;
 function shape(value: unknown, ...keys: string[]): value is Dict {
@@ -218,12 +223,15 @@ export class FailureCaptureClient {
     await this.#exchange('PUT', `${this.#runPath(ref.runId)}/bindings/${seq}`, JSON.stringify({ captureId, stageId, attempt }), deadline);
   }
 
-  worker(grant: WorkerGrant, usage: CaptureUsage, parallelIndex: number, workerIndex: number): CaptureWorker {
+  worker(grant: WorkerGrant, usage: CaptureUsage, parallelIndex: number, workerIndex: number,
+    prove?: (deadline: number) => Promise<boolean>): CaptureWorker {
     const { runId, project, authorization: { captureId, origins, expiresAt } } = grant;
     const allowed = new Set(origins);
     const active = () => this.active() && live(expiresAt) && live(usage.expiresAt);
     return {
       active, origins: [...origins],
+      verify: async (deadline) => !!prove && active() && performance.now() < deadline &&
+        await prove(deadline) && active() && performance.now() < deadline,
       stage: async (attempt, snapshot, cleanupDeadline) => {
         if (!Number.isFinite(cleanupDeadline)) return undefined;
         const deadline = Math.min(cleanupDeadline, performance.now() + STAGE_MS);
@@ -242,6 +250,24 @@ export class FailureCaptureClient {
         return { version: 1, runId, captureId, stageId: response.body.stageId, attempt };
       },
     };
+  }
+
+  async confirmUsage(profileId: string, evidence: CaptureLaunchEvidence, endpoint: string, usage: CaptureUsage,
+    deadline: number): Promise<boolean> {
+    const profile = `${this.#prefix}/profiles/${encodeURIComponent(profileId)}`;
+    const legacy = 'request' in evidence;
+    if (legacy === !!this.context) return false;
+    // API2 only confirms the full original keyed request. Scoped confirmation reads the original attempt.
+    const reply = legacy
+      ? await this.#exchange('POST', `${profile}/start`, JSON.stringify(evidence.request), deadline, false)
+      : await this.#exchange('GET', `${profile}/attempts/${evidence.launchId}`, undefined, deadline, false);
+    if (reply?.status !== 200) return false;
+    const outer = reply.body as Dict | null | undefined;
+    const start = legacy ? outer : outer?.status === 'started' ? outer.result as Dict | null | undefined : undefined;
+    if (!start || start.cdpReady !== true || start.cdpEndpoint !== endpoint ||
+        (!legacy && (start.profileId !== profileId || start.instanceId !== evidence.instanceId || start.claimId !== evidence.claimId))) return false;
+    const confirmed = captureUsage(start.failureCapture);
+    return confirmed?.usageId === usage.usageId && confirmed.expiresAt === usage.expiresAt;
   }
 
   /** A real start is attempted with the supplied key, even when its response is lost. */

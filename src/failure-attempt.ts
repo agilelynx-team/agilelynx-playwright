@@ -11,9 +11,9 @@ interface ReadLimits {
   maxBytes: number;
 }
 
-type PageRead =
-  | { kind: 'read'; origin: string; entries: Entry[] }
-  | { kind: 'origin_changed' | 'limit' };
+export type PageRead =
+  | { kind: 'read'; origin: string; entries: Entry[]; local?: Entry[] }
+  | { kind: 'origin_changed' | 'limit' | 'read_failed' };
 
 export interface AttemptPage {
   id: string;
@@ -24,7 +24,7 @@ export interface AttemptPage {
 }
 
 type PageSample =
-  | { id: string; kind: 'read'; origin: string; entries: Entry[] }
+  | { id: string; kind: 'read'; origin: string; entries: Entry[]; local?: Entry[] }
   | { id: string; kind: 'closed' | 'outside_origin' | 'origin_changed' | 'limit' | 'read_failed' | 'timeout' };
 
 type AttemptSample =
@@ -60,13 +60,15 @@ async function readOwnedPage(
     if (result.kind !== 'read') return { id: page.id, kind: result.kind };
     if (result.origin !== origin) return { id: page.id, kind: 'origin_changed' };
     if (!bounded(result.entries, limits)) return { id: page.id, kind: 'limit' };
-    return { id: page.id, kind: 'read', origin, entries: result.entries.map(({ key, value }) => ({ key, value })) };
+    const copy = (entries: Entry[]) => entries.map(({ key, value }) => ({ key, value }));
+    const local = result.local && bounded(result.local, limits) ? { local: copy(result.local) } : {};
+    return { id: page.id, kind: 'read', origin, entries: copy(result.entries), ...local };
   } catch {
     return { id: page.id, kind: 'read_failed' };
   }
 }
 
-/** One instance per attempt. Synthetic callers provide page ownership and limits. No runtime hook. */
+/** One instance per attempt. Callers provide page ownership and a bounded reader. */
 export function createFailureAttemptCapture(options: HarnessOptions) {
   const origins = new Set(options.origins.filter((origin) => webOrigin(origin) === origin));
   const { maxPages, timeoutMs, maxEntries, maxBytes } = options;

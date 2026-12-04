@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { AgilelynxError } from './errors.js';
 import { wrapGoto } from './layers.js';
 import { resetCounters, type MetaBody } from './meta.js';
+import { beginLiveCapture, captureBeforeClose } from './live-capture.js';
 import { openWorkerSession, warn, WORKER_SETUP_TIMEOUT_MS, type AgilelynxConfig, type WorkerSession } from './session.js';
 
 // Everything from @playwright/test (Page, Locator, devices, defineConfig, …), so test files change
@@ -118,9 +119,13 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
     const context: BrowserContext = own ? await agilelynxSession.newContext!() : agilelynxSession.context;
     if (!own) await agilelynxSession.restoreStorage?.();
     const stopTracing = await startTracing(context, agilelynx.trace ?? 'retain-on-failure', testInfo);
+    if (!own) {
+      try { beginLiveCapture(context, agilelynxSession, testInfo); } catch { /* optional capture */ }
+    }
     try {
       await use(context);
     } finally {
+      await captureBeforeClose(testInfo, true);
       await stopTracing();
       if (own) await context.close().catch(() => {});
       else await agilelynxSession.closeTestPages?.();
@@ -137,6 +142,7 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
       wrapGoto(page, agilelynxSession.mode === 'agilelynx' ? agilelynxSession.spec.baseUrl : undefined);
       await use(page);
     } finally {
+      await captureBeforeClose(testInfo);
       if (failed(testInfo) && !page.isClosed()) {
         const path = testInfo.outputPath('failure.png');
         const shot = await page.screenshot({ path }).then(() => true, () => false);

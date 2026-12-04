@@ -10,7 +10,7 @@ import { createCounters, trackPage, type Counters } from './meta.js';
 import { restoreBaseline, trackOrigins } from './storage.js';
 import { envSpecDigest, reporterRunBinding } from './run-binding.js';
 import { CAPTURE_ASSOCIATION_MS, CaptureLaunchNotSent, bindCaptureWorker, captureForClient, captureUsage,
-  type CaptureLaunch, type FailureCaptureClient } from './failure-capture.js';
+  type CaptureLaunch, type CaptureLaunchEvidence, type FailureCaptureClient } from './failure-capture.js';
 import { CHECKPOINT_ENV, CHECKPOINT_WAIT_MS, checkpointError, checkpointForClient, readCheckpointChoice,
   type CheckpointChoice, type CheckpointTransport } from './checkpoint-run.js';
 import type { RunBinding, ScopedClient, ScopedProfile } from './scoped-client.js';
@@ -384,8 +384,10 @@ async function openAgilelynxSession(
       },
       close,
     };
-    if (capture && grant && opened.captureUsage && workerIndex !== undefined) {
-      bindCaptureWorker(session, capture.worker(grant, opened.captureUsage, parallelIndex, workerIndex));
+    if (capture && grant && opened.captureUsage && opened.captureEvidence && workerIndex !== undefined) {
+      const { captureUsage: usage, captureEvidence: proof } = opened;
+      const verify = (deadline: number) => capture.confirmUsage(profile.id, proof, started.cdpEndpoint, usage, deadline);
+      bindCaptureWorker(session, capture.worker(grant, usage, parallelIndex, workerIndex, verify), started.cdpEndpoint);
     }
     return session;
   } catch (e) {
@@ -421,6 +423,7 @@ export async function startSessionProfile(
     return {
       started,
       captureUsage: launched ? captureUsage((started as StartResult & { failureCapture?: unknown }).failureCapture) : undefined,
+      captureEvidence: launched ? { launchId: launched.launch.launchId, instanceId: started.instanceId, claimId: started.claimId } : undefined,
       profileUsageId: started.profileUsageId,
       getBaseline: () => scope.getBaseline(profile.id, started),
       stop: (waitForSync = false) => waitForSync
@@ -430,14 +433,18 @@ export async function startSessionProfile(
   }
   const stop = () => quietly(() => client.stop(profile.id));
   let acceptedUsage: ReturnType<typeof captureUsage>;
+  let captureEvidence: CaptureLaunchEvidence | undefined;
   const start = async (): Promise<StartResult> => {
     acceptedUsage = undefined;
+    captureEvidence = undefined;
     const launched = nextLaunch();
     if (launched) {
       try {
+        const request = { ...body, failureCapture: launched.launch };
         const result = await launched.client.launchRequest<StartResult & { failureCapture?: unknown }>('POST',
-          `/profiles/${encodeURIComponent(profile.id)}/start`, { ...body, failureCapture: launched.launch }, launched.deadline);
+          `/profiles/${encodeURIComponent(profile.id)}/start`, request, launched.deadline);
         acceptedUsage = captureUsage(result?.failureCapture);
+        captureEvidence = { request };
         return result;
       } catch (error) {
         if (!(error instanceof CaptureLaunchNotSent)) throw error;
@@ -448,5 +455,5 @@ export async function startSessionProfile(
       : client.start(profile.id, body);
   };
   const started = await startProfileReady(client, profile, body, spec, stop, { warn: say, start });
-  return { started, profileUsageId: undefined, captureUsage: acceptedUsage, getBaseline: () => client.getBaseline(profile.id), stop };
+  return { started, profileUsageId: undefined, captureUsage: acceptedUsage, captureEvidence, getBaseline: () => client.getBaseline(profile.id), stop };
 }

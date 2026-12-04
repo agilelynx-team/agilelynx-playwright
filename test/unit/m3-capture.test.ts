@@ -271,6 +271,45 @@ it('preserves an API2 launch 401 while permanently refusing any second extended 
   expect(requests.filter((path) => path === route)).toHaveLength(1);
 });
 
+it('requires the original keyed launch to still confirm the same usage before sampling', async () => {
+  const route = '/profiles/fixture/start';
+  const endpoint = 'http://127.0.0.1:9222';
+  const launch = { headless: true, failureCapture: { captureId, launchId: stageId, runId, project: 'fixture',
+    workerIndex: 0, parallelIndex: 0 } };
+  const usage = { usageId, expiresAt: expiration() };
+  let owned = true;
+  handle = (_, reply) => { reply.end(JSON.stringify({ cdpReady: true, cdpEndpoint: endpoint, failureCapture: owned ? usage : null })); };
+  const { capture } = await connect();
+  await capture.launchRequest('POST', route, launch, performance.now() + 500);
+  const worker = capture.worker({ runId, project: 'fixture', authorization: authorization() }, usage, 0, 0,
+    (deadline) => capture.confirmUsage('fixture', { request: launch }, endpoint, usage, deadline));
+  expect(await worker.verify(performance.now() + 500)).toBe(true);
+  owned = false;
+  expect(await worker.verify(performance.now() + 500)).toBe(false);
+  expect(received.get(route)).toEqual([launch, launch, launch]);
+  expect(requests).not.toContain(stagePath);
+});
+
+it('checks the actual scoped attempt and refuses a replacement claim even when usage and CDP match', async () => {
+  apiVersion = 3;
+  const profileId = '00000000-0000-4000-8000-00000000000c';
+  const instanceId = '00000000-0000-4000-8000-00000000000d';
+  const claimId = '00000000-0000-4000-8000-00000000000e';
+  const route = `/workspaces/${workspaceId}/profiles/${profileId}/attempts/${stageId}`;
+  const endpoint = 'http://127.0.0.1:9222';
+  const usage = { usageId, expiresAt: expiration() };
+  let activeClaim = claimId;
+  handle = (_, reply) => { reply.end(JSON.stringify({ status: 'started', result: { cdpReady: true, cdpEndpoint: endpoint,
+    profileId, instanceId, claimId: activeClaim, failureCapture: usage } })); };
+  const { capture } = await connect();
+  const confirm = () => capture.confirmUsage(profileId, { launchId: stageId, instanceId, claimId }, endpoint, usage, performance.now() + 500);
+  expect(await confirm()).toBe(true);
+  activeClaim = '00000000-0000-4000-8000-00000000000f';
+  expect(await confirm()).toBe(false);
+  expect(requests.filter((path) => path === route)).toHaveLength(2);
+  expect(requests.some((path) => path.endsWith('/start'))).toBe(false);
+});
+
 it.each([{ label: 'completed', stalled: false }, { label: 'stalled', stalled: true }])(
   'reports ordinary signals and result separately from a $label Bind', async ({ stalled }) => {
   const spec = join(dir, 'env.json');

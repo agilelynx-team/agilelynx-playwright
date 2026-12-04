@@ -1,8 +1,6 @@
 import { appendFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import { test as packageTest, type Page, type TestInfo } from '../../../../src/index.js';
 import { createFailureAttemptCapture, type AttemptPage } from '../../../../src/failure-attempt.js';
-import { CAPTURE_REF_NAME, CAPTURE_REF_TYPE, failureCaptureForSession } from '../../../../src/failure-capture.js';
 
 interface Attempt {
   remember(id: string, page: Page, failRead?: boolean): void;
@@ -23,7 +21,6 @@ export const test = packageTest.extend<{ attempt: Attempt }>({
     const capture = createFailureAttemptCapture({ origins: [origin], maxPages: 4, maxEntries: 4, maxBytes: 256, timeoutMs: 1200 });
     const pages: AttemptPage[] = [];
     let first: Awaited<ReturnType<typeof capture>> | undefined;
-    let staged = false;
     const reads: string[] = [];
     await use({
       remember(id, page, failRead = false) {
@@ -67,19 +64,6 @@ export const test = packageTest.extend<{ attempt: Attempt }>({
               : undefined,
           })) : [],
         });
-        const wire = process.env.M3_WIRE ? failureCaptureForSession(agilelynxSession) : undefined;
-        if (wire && !staged && result.kind === 'sampled' && info.status === 'failed') {
-          staged = true;
-          const ref = await wire.stage({ caseAttemptId: randomUUID(), testId: info.testId, project: info.project.name,
-            retry: info.retry, parallelIndex: info.parallelIndex, workerIndex: info.workerIndex,
-            status: info.status, expectedStatus: info.expectedStatus }, {
-            origins: [], missing: [], pages: result.pages.flatMap((page) => page.kind !== 'read' ? [] : [{
-              pageId: randomUUID(), origin: page.origin,
-              sessionStorage: Object.fromEntries(page.entries.map(({ key, value }) => [key, value])),
-            }]),
-          }, performance.now() + 1_000);
-          if (ref) await info.attach(CAPTURE_REF_NAME, { contentType: CAPTURE_REF_TYPE, body: JSON.stringify(ref) });
-        }
       },
     });
   },

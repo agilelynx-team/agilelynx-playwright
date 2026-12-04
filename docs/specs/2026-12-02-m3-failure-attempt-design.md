@@ -5,16 +5,17 @@
 ## 失败后、页面关闭前
 
 - 每次尝试建独立采集状态，绑定经本次实际启动、原 run 和写入者证实的 project、testId、retry、parallelIndex、workerIndex 和 Profile/实例。parallelIndex 仍选择档案。重试可换 worker 或实例，传递各自身份。禁止从当前 Env Spec、可见档案或成功重试补旧证据。
-- `src/index.ts` 的 page fixture 在截图后关闭页。未来在它的 `finally` 内、截图前调用采集器。context fixture 的 `finally` 在 trace 收尾和弹窗清理前调用同一尝试实例，服务只使用 context 的测试。两个入口共享一次操作和一次交付。锁定失败时的页面清单后读取，不依赖后续普通附件。
-- 本轮只在合成测试中实例化采集器。完整接线须在 restore 完成后、测试体开始前设立尝试页面登记。只有 fixture 创建、测试的 context 创建调用或可核对 opener 链的本次页面可以进入清单；不能将任意默认 context 页面、其他 worker 页面、跨域 iframe 或已关闭页补成身份。已退出进程、页面已关、无页面绑定、超时和仅 reporter 可见的失败分别声明缺项。
+- `src/index.ts` 的 page fixture 在 `finally` 内截图前调用采集器。context fixture 的 `finally` 在 trace 收尾和弹窗清理前调用同一实例，服务只使用 context 的测试。两个入口共享一次操作和一次交付。采集在第一次符合条件的失败后锁定页面清单，随后沿用原截图、trace 和关闭顺序。
+- restore 完成后为当前尝试登记明确的 `context.newPage()` 页面和已登记页面发出的 Playwright popup 事件。初始页、其他 worker、非顶层文档或无法确认来源的页面不会进入清单。已关页或无法证明的读取记缺项。
 - 只在实际失败且与预期状态不同时尝试读取。测试超时、取消、启动失败、上下文恢复失败按可确认时点和剩余预算记缺项。采集错误或超时不替换原测试错误，不延长 Playwright 结果或改变退出码。与 App 的最终采集和交付预算须独立固定。现有原生 `use.trace` 优先，现有截图与 trace 收尾不由采集器重开。
 - reporter `onTestEnd` 在 worker 采集和 teardown 之后运行。它只做经过尝试及作用域核验的 App 引用关联。保留 50 条或 2 秒的 signals 冲刷和收尾 ≤5 秒。引用缺失仍正常登记报告。明文身份、截图/trace 正文、缓存路径及错误原文均不经 reporter、常规附件、stdout 或桥接文件传输。
 
 ## 存储边界
 
 - App 颁发本次 run 的显式授权及一组规范的精确 HTTP(S) origins。无授权时不接触浏览器数据。scheme、host、port 必须都相同。重定向或并发导航在实际页面读存储前再核对 origin，不以子域或后缀匹配。
-- 本轮内部原型仅读取合成 `sessionStorage`。输入是已归属尝试的顶层页面清单，内部预算来自测试，非协议定额。按页面身份独立记录，同一个 origin 的两个页面保存两个键值集合。超限页面整项缺失。到期结果丢弃，迟到的读取不能进入结果。原型适配器在受控页面的主执行环境运行。真实接线须在隔离执行环境验证文档身份和 origin，再读取浏览器存储，避免被测页面替换访问器或在导航中切换文档。
-- Cookie 保留真实域、路径、安全属性以及有证据的分区。App 固定 Cookie/分区失配的拒绝向量、范围选择和体积上限后再接。localStorage 仅取获准 origin。Env Spec 导出的认证头脱敏规则由 App 固定，包不得拿运行快照原文充当可重放配置。
+- 采样前使用原启动证据复验 Usage。API2 只对相同启动键和相同正文发确认，沿 App 幂等入口读取原结果。个人 scoped API3 查看原 attempt，核对原档案、实例和 claim。当前确认无法取得同一有效 Usage 即跳过读取。
+- 用已登记的顶层页定位 CDP 目标。独立连接校验原 loopback 端点，并在隔离执行环境用原 loader、frame、执行上下文及精确 origin 验证读前和读后。Playwright 的 tracing 路径只见定位元数据。按页面保留独立 `sessionStorage`，每个已授权 origin 最多写一份 `localStorage`。超限数据留缺项，迟到读回丢弃。
+- Playwright 1.64.0/1.64.1 可核当前清理时槽。取已确认的截止并保留至少 5 秒给现有页面收尾。采样上限 1.5 秒，Stage 上限 2 秒，worker 的停止另走既有时槽。时钟、运行版本或剩余时间无法证明时跳过采集。此实现向 App 记录 Cookie 原始范围未证实的缺项。Env Spec 导出认证头脱敏仍由 App 负责。
 
 ## App 最小交付
 
