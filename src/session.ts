@@ -11,6 +11,8 @@ import { restoreBaseline, trackOrigins } from './storage.js';
 import { envSpecDigest, reporterRunBinding } from './run-binding.js';
 import { CAPTURE_ASSOCIATION_MS, CaptureLaunchNotSent, bindCaptureWorker, captureForClient, captureUsage,
   type CaptureLaunch, type FailureCaptureClient } from './failure-capture.js';
+import { CHECKPOINT_ENV, CHECKPOINT_WAIT_MS, checkpointError, checkpointForClient, readCheckpointChoice,
+  type CheckpointChoice, type CheckpointTransport } from './checkpoint-run.js';
 import type { RunBinding, ScopedClient, ScopedProfile } from './scoped-client.js';
 
 export interface AgilelynxOptions {
@@ -246,10 +248,13 @@ export async function openWorkerSession(
   workerIndex?: number,
 ): Promise<WorkerSession> {
   const loaded = await loadEnvSpec(envSpecArg(opts), configDir);
+  const checkpoint = readCheckpointChoice(process.env[CHECKPOINT_ENV]);
+  if (checkpoint && checkpoint.kind !== 'protected' && checkpoint.kind !== 'ordinary') throw checkpointError(`checkpoint_run_${checkpoint.kind}`);
+  if (checkpoint && (loaded.spec.version !== 1 || project === undefined)) throw checkpointError('checkpoint_unavailable');
   try {
-    return await openAgilelynxSession(opts, parallelIndex, loaded, project, workerIndex);
+    return await openAgilelynxSession(opts, parallelIndex, loaded, project, workerIndex, checkpoint);
   } catch (e) {
-    if (loaded.spec.version === 2 || opts.fallback !== 'playwright' || !fallbackEligible(e)) throw e;
+    if (checkpoint || loaded.spec.version === 2 || opts.fallback !== 'playwright' || !fallbackEligible(e)) throw e;
     return openFallbackSession(loaded.spec, loaded.absPath, opts.headless ?? playwrightHeadless);
   }
 }
@@ -268,16 +273,21 @@ async function openAgilelynxSession(
   { spec, absPath, text }: Awaited<ReturnType<typeof loadEnvSpec>>,
   project?: string,
   workerIndex?: number,
+  checkpointChoice?: CheckpointChoice,
 ): Promise<WorkerSession> {
   const dir = resolveAppDataDir(opts.appDataDir);
-  const client = await AppClient.connect(dir);
-  const associationDeadline = performance.now() + CAPTURE_ASSOCIATION_MS;
-  const candidate = project === undefined ? undefined : await reporterRunBinding(project, client.apiVersion, associationDeadline);
+  const checkpointDeadline = performance.now() + CHECKPOINT_WAIT_MS;
+  const client = checkpointChoice ? await AppClient[checkpointForClient](dir, checkpointDeadline) : await AppClient.connect(dir);
+  const associationDeadline = checkpointChoice ? checkpointDeadline : performance.now() + CAPTURE_ASSOCIATION_MS;
+  const candidate = project === undefined ? undefined : await reporterRunBinding(project, client.apiVersion, associationDeadline, !!checkpointChoice);
   const binding = candidate && client.apiVersion >= 3 ? candidate : undefined;
   const matchesSource = candidate?.appDataDir === dir && candidate.envSpecDigest === envSpecDigest(text);
   if (binding && !matchesSource) {
     throw new AgilelynxError('env_spec_invalid', 'worker 的应用目录或 Env Spec 已偏离运行登记', hintFor('env_spec_invalid'));
   }
+  const checkpoint = checkpointChoice && matchesSource ? candidate?.checkpoint : undefined;
+  if (checkpointChoice && (!checkpoint || (checkpointChoice.kind === 'protected') !== (checkpoint.decision === 'protected') ||
+      (checkpoint.decision === 'protected' && !binding))) throw checkpointError('checkpoint_run_required');
   const scope = await client.workspace(spec, binding?.contextId ?? undefined);
   const grant = spec.version === 1 && matchesSource ? candidate?.capture?.grant : undefined;
   const capture = grant && workerIndex !== undefined && candidate?.captureState && candidate.capture
@@ -297,6 +307,8 @@ async function openAgilelynxSession(
     throw new AgilelynxError('profile_not_found', `应用里没有匹配「${label}」的 Profile`, hintFor('profile_not_found'));
   }
   const profileName = profile.name;
+  if (checkpoint?.decision === 'protected' && checkpoint.profileIds[parallelIndex] !== profile.id)
+    throw checkpointError('checkpoint_run_profiles');
   if (profile.kernelMajor !== spec.kernelMajor) {
     throw new AgilelynxError(
       'profile_kernel_mismatch',
@@ -309,8 +321,12 @@ async function openAgilelynxSession(
     client: capture, launch: { captureId: grant.authorization.captureId, runId: grant.runId,
       project: grant.project, parallelIndex, workerIndex }, expiresAt: grant.authorization.expiresAt,
   } : undefined;
+  const checkpointStart = checkpoint ? {
+    client: await client[checkpointForClient](scope, associationDeadline, checkpoint.discoveryStamp),
+    protected: checkpoint.decision === 'protected',
+  } : undefined;
   const opened = await startSessionProfile(client, scope, profile, spec, opts.headless ?? false,
-    binding ? { runId: binding.runId, project: binding.project, parallelIndex } : undefined, warn, extended);
+    binding ? { runId: binding.runId, project: binding.project, parallelIndex } : undefined, warn, extended, checkpointStart);
   const { started } = opened;
 
   let browser: Browser | undefined;
@@ -383,6 +399,7 @@ export async function startSessionProfile(
   client: AppClient, scope: ScopedClient | undefined, profile: ScopedProfile, spec: ScenarioSpec, headless: boolean,
   binding?: RunBinding, say = warn,
   capture?: { client: FailureCaptureClient; launch: Omit<CaptureLaunch, 'launchId'>; expiresAt: number },
+  checkpoint?: { client: CheckpointTransport; protected: boolean },
 ) {
   const body = startBodyFor(spec, headless);
   const nextLaunch = () => capture?.client.active() && Math.floor(Date.now() / 1000) < capture.expiresAt
@@ -397,7 +414,7 @@ export async function startSessionProfile(
   };
   if (scope) {
     const launched = nextLaunch();
-    const started = await scope.start(profile.id, body, binding, launched).catch((error: unknown) => {
+    const started = await scope.start(profile.id, body, binding, launched, checkpoint).catch((error: unknown) => {
       kernelHint(error, spec);
       throw error;
     });
@@ -426,7 +443,9 @@ export async function startSessionProfile(
         if (!(error instanceof CaptureLaunchNotSent)) throw error;
       }
     }
-    return client.start(profile.id, body);
+    return checkpoint
+      ? checkpoint.client.profileRequest('POST', `/profiles/${encodeURIComponent(profile.id)}/start`, body, performance.now() + START_TIMEOUT_MS)
+      : client.start(profile.id, body);
   };
   const started = await startProfileReady(client, profile, body, spec, stop, { warn: say, start });
   return { started, profileUsageId: undefined, captureUsage: acceptedUsage, getBaseline: () => client.getBaseline(profile.id), stop };

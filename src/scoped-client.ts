@@ -4,6 +4,7 @@ import type { NewRun, ProfileItem, RunPatch, Signal, StartBody, StartResult, Sto
 import { isUuid, type EnvSpecV2 } from './env-spec.js';
 import { AgilelynxError, errorFromBody, hintFor } from './errors.js';
 import { CaptureLaunchNotSent, type CaptureLaunch, type FailureCaptureClient } from './failure-capture.js';
+import { CHECKPOINT_VERSION, checkpointError, type CheckpointTransport } from './checkpoint-run.js';
 import { parseProfileAccess } from './profile-access.js';
 
 export interface AccountContext {
@@ -114,13 +115,13 @@ export class ScopedClient {
   #profile(id: string): string { return `${this.#prefix}/profiles/${encodeURIComponent(id)}`; }
   #run(id: string): string { return `${this.#prefix}/runs/${encodeURIComponent(id)}`; }
 
-  async profiles(): Promise<ScopedProfile[]> {
+  async profiles(request = this.request): Promise<ScopedProfile[]> {
     const profiles: ScopedProfile[] = [];
     const cursors = new Set<string>();
     let cursor: string | null = null;
     do {
       const query = cursor === null ? '' : `?${new URLSearchParams({ cursor })}`;
-      const page: { items: ScopedProfile[]; nextCursor: string | null } = await this.request('GET', `${this.#prefix}/profiles${query}`);
+      const page: { items: ScopedProfile[]; nextCursor: string | null } = await request('GET', `${this.#prefix}/profiles${query}`);
       if (!page || !Array.isArray(page.items) ||
           (page.nextCursor !== null && (typeof page.nextCursor !== 'string' || !page.nextCursor || cursors.has(page.nextCursor)))) {
         throw invalidResponse();
@@ -155,14 +156,18 @@ export class ScopedClient {
   }
 
   async start(id: string, body: StartBody, binding?: RunBinding,
-    capture?: { client: FailureCaptureClient; launch: CaptureLaunch; deadline: number }): Promise<ScopedStart> {
+    capture?: { client: FailureCaptureClient; launch: CaptureLaunch; deadline: number },
+    checkpoint?: { client: CheckpointTransport; protected: boolean }): Promise<ScopedStart> {
+    if (checkpoint?.protected && (!binding || this.groupId !== undefined)) throw checkpointError('checkpoint_run_required');
     const attemptId = capture?.launch.launchId ?? randomUUID();
     const path = this.#profile(id);
     const attempt = `${path}/attempts/${attemptId}`;
     // Leave room for the existing lookup and cancellation of a POST whose result is unknown.
-    const reserve = capture ? Math.min(5_000, Math.max(0, capture.deadline - performance.now()) / 3) : 0;
+    const operationDeadline = capture?.deadline ?? (checkpoint ? performance.now() + this.startTimeoutMs : undefined);
+    const reserve = operationDeadline !== undefined ? Math.min(5_000, Math.max(0, operationDeadline - performance.now()) / 3) : 0;
     let ordinaryRecovery = false;
     const recover = async <T>(method: string): Promise<T> => {
+      if (checkpoint) return checkpoint.client.profileRequest<T>(method, attempt, undefined, operationDeadline! - (method === 'GET' ? reserve : 0));
       if (!capture) return this.request<T>(method, attempt);
       const deadline = capture.deadline - (method === 'GET' ? reserve : 0);
       if (capture.client.active()) {
@@ -178,10 +183,15 @@ export class ScopedClient {
       return this.request<T>(method, attempt, undefined, remaining);
     };
     const request = { ...body, attemptId, ...(binding ?? { runId: null, project: null, parallelIndex: null }) };
+    let checkpointSentCapture = false;
     let raw: unknown;
     try {
-      raw = capture ? await capture.client.launchRequest('POST', `${path}/start`,
-        { ...request, failureCapture: capture.launch }, capture.deadline - 2 * reserve)
+      raw = checkpoint ? await checkpoint.client.profileRequest('POST', `${path}/start`, () => {
+        checkpointSentCapture = capture?.client.active() === true;
+        return { ...request, ...(checkpoint.protected && { checkpointProtection: CHECKPOINT_VERSION }),
+          ...(checkpointSentCapture && { failureCapture: capture!.launch }) };
+      }, operationDeadline! - 2 * reserve)
+        : capture ? await capture.client.launchRequest('POST', `${path}/start`, { ...request, failureCapture: capture.launch }, capture.deadline - 2 * reserve)
         : await this.request('POST', `${path}/start`, request, this.startTimeoutMs);
     } catch (error) {
       if (error instanceof CaptureLaunchNotSent) return ordinaryStart(await this.start(id, body, binding));
@@ -203,7 +213,8 @@ export class ScopedClient {
     }
     try {
       const started = checkedStart(raw, id);
-      return ordinaryRecovery ? ordinaryStart(started) : started;
+      return ordinaryRecovery || (checkpoint && (!checkpointSentCapture || !capture?.client.active()))
+        ? ordinaryStart(started) : started;
     } catch (error) {
       await recover('DELETE').catch(() => {});
       throw error;

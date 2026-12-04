@@ -1,7 +1,8 @@
-import { readDiscovery } from './discovery.js';
+import { readDiscovery, readPinnedDiscovery } from './discovery.js';
 import { AgilelynxError, errorFromBody, hintFor } from './errors.js';
 import type { ScenarioSpec } from './env-spec.js';
 import { captureForClient, FailureCaptureClient, type CaptureRunState } from './failure-capture.js';
+import { checkpointError, checkpointForClient, CheckpointTransport } from './checkpoint-run.js';
 import { parseProfileAccess, type ProfileAccessStatus } from './profile-access.js';
 import { parseAccountContext, ScopedClient, scopeChanged, type AccountContext } from './scoped-client.js';
 export type { ProfileAccessStatus, ProfileAccessItem, ProfileAccessLimit } from './profile-access.js';
@@ -145,6 +146,7 @@ export class AppClient {
   #apiVersion = 2;
   #teamWorkspaces = false;
   #context?: Promise<AccountContext>;
+  #checkpointStamp?: string;
 
   private constructor(dir: string, port: number, token: string, timeoutMs: number, startTimeoutMs: number) {
     this.#dir = dir;
@@ -158,7 +160,28 @@ export class AppClient {
   static async connect(dir: string, opts: { timeoutMs?: number; startTimeoutMs?: number } = {}): Promise<AppClient> {
     const { port, token } = await readDiscovery(dir);
     const client = new AppClient(dir, port, token, opts.timeoutMs ?? REQUEST_TIMEOUT_MS, opts.startTimeoutMs ?? START_TIMEOUT_MS);
-    const st: unknown = await client.status();
+    return client.#initialize(await client.status());
+  }
+
+  static async [checkpointForClient](dir: string, deadline: number, cancel?: AbortSignal): Promise<AppClient> {
+    const budget = CheckpointTransport.signal(deadline);
+    const locator = await readPinnedDiscovery(dir, cancel ? AbortSignal.any([budget, cancel]) : budget).catch(() => {
+      throw checkpointError(cancel?.aborted ? 'checkpoint_run_cancelled' : budget.aborted ? 'app_timeout' : 'checkpoint_unavailable');
+    });
+    const transport = await CheckpointTransport.open(dir, locator, undefined, deadline, locator.stamp);
+    const status = await transport.request('GET', '/status', undefined, false, deadline, { cancel, authenticate: false });
+    if (status.status !== 200) throw checkpointError('checkpoint_unavailable');
+    const client = new AppClient(dir, locator.port, locator.token, REQUEST_TIMEOUT_MS, START_TIMEOUT_MS).#initialize(status.body);
+    client.#checkpointStamp = locator.stamp;
+    if (client.apiVersion >= 3) {
+      const reply = await transport.request('GET', '/context', undefined, false, deadline, { cancel });
+      if (reply.status !== 200) throw checkpointError(reply.status === 401 ? 'unauthorized' : 'local_scope_changed');
+      client.#context = Promise.resolve(parseAccountContext(reply.body));
+    }
+    return client;
+  }
+
+  #initialize(st: unknown): this {
     // A 200 that is not a JSON object is some other program on a port the app no longer holds.
     if (st === null || typeof st !== 'object' || Array.isArray(st)) {
       throw new AgilelynxError(
@@ -175,9 +198,9 @@ export class AppClient {
         hintFor('app_too_old'),
       );
     }
-    client.#apiVersion = apiVersion;
-    client.#teamWorkspaces = apiVersion >= 3 && Array.isArray(capabilities) && capabilities.includes('team-workspaces-v1');
-    return client;
+    this.#apiVersion = apiVersion;
+    this.#teamWorkspaces = apiVersion >= 3 && Array.isArray(capabilities) && capabilities.includes('team-workspaces-v1');
+    return this;
   }
 
   async workspace(spec?: ScenarioSpec, expectedContext?: string): Promise<ScopedClient | undefined> {
@@ -202,6 +225,14 @@ export class AppClient {
   }
 
   get apiVersion(): number { return this.#apiVersion; }
+
+  async [checkpointForClient](scope: ScopedClient | undefined, deadline: number, expectedStamp?: string): Promise<CheckpointTransport> {
+    if (scope?.groupId !== undefined || (this.#apiVersion >= 3) !== !!scope) throw checkpointError('checkpoint_unavailable');
+    const context = scope ? await this.#context : undefined;
+    if (scope && (!context || scope.contextId !== context.accountContextId || scope.workspaceId !== context.personalWorkspaceId))
+      throw checkpointError('local_scope_changed');
+    return CheckpointTransport.open(this.#dir, { port: this.#port, token: this.#token }, context, deadline, expectedStamp ?? this.#checkpointStamp);
+  }
 
   [captureForClient](state: CaptureRunState, scope?: ScopedClient, expectedStamp?: string,
     deadline = performance.now() + 5_000): Promise<FailureCaptureClient | undefined> {

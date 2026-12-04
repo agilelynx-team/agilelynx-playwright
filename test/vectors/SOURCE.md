@@ -24,3 +24,8 @@
 - Source repo: `agilelynx-app`, commit `277b4e0`, frozen API revision `2026-11-28-api3.5`, Env Spec version `2`.
 - Byte-for-byte test copies of `docs/cross-repo/local-api-v3.examples.json` and `docs/cross-repo/env-spec-v2.examples.json`. The latter retains its previous digest.
 - `docs/cross-repo/env-spec-v2.schema.json` is distributed byte-for-byte as `schema/env-spec-v2.schema.json` beside the referenced v1 schema. API3 DTO schema stays at the producer. SHA-256 digests and integration scope are in the [consumer receipt](../../docs/cross-repo/2026-11-28-team-workspaces-implementation.md#api35-冻结消费).
+
+## Personal checkpoint run v1
+
+- Byte-for-byte test copy of `agilelynx-app` `docs/cross-repo/profile-checkpoints.vectors.json` from `b07d9e9901677626f5438248224ba8fe3b4184a3`. The source Git blob is `f10bc50bcb16379de5f1336a68f70327b61a2edb`.
+- Source SHA-256 and consumer evidence are in the [A5 plan](../../docs/plans/2026-12-04-a5-run-checkpoints.md).

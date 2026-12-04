@@ -11,6 +11,8 @@ import type { MetaBody } from './meta.js';
 import { createReporterBridge, envSpecDigest, type ReporterRunBinding } from './run-binding.js';
 import { CAPTURE_ASSOCIATION_MS, CAPTURE_REF_NAME, captureForClient, isCaptureId, isCaptureLabel, readCaptureRef,
   type CaptureAuthorization, type CaptureRef, type FailureCaptureClient } from './failure-capture.js';
+import { CHECKPOINT_ENV, CHECKPOINT_WAIT_MS, checkpointError, checkpointForClient, prepareCheckpointRun, readCheckpointChoice,
+  type CheckpointChoice, type CheckpointStart, type CheckpointTransport } from './checkpoint-run.js';
 import type { AttachmentApproval, AttachmentRegistration, ScopedClient, TeamRun, TeamSignal } from './scoped-client.js';
 import { warn } from './session.js';
 
@@ -32,8 +34,10 @@ type RegisteredRun = {
   nextSeq: number;
   accepting: boolean;
   capture?: { client: FailureCaptureClient; authorization: CaptureAuthorization };
+  checkpoint?: CheckpointTransport;
 };
 type PendingSignal = { run: RegisteredRun; signal: Signal | TeamSignal; registrations: AttachmentRegistration[]; capture?: CaptureRef };
+let checkpointChoiceConsumed = false;
 
 export interface ReporterOptions {
   /** Signals buffered before a flush (default 50). */
@@ -150,6 +154,8 @@ export default class AgilelynxReporter implements Reporter {
   #postWarned = false;
   #bindingWarned = false;
   #bridge: ReturnType<typeof createReporterBridge> | undefined;
+  #checkpointAbort?: AbortController;
+  #pendingCheckpoint?: { runId: string; transport: CheckpointTransport };
 
   constructor(options: ReporterOptions = {}) {
     this.#flushCount = options.flushCount ?? FLUSH_COUNT;
@@ -166,7 +172,11 @@ export default class AgilelynxReporter implements Reporter {
   async onBegin(config: FullConfig, suite: Suite): Promise<void> {
     const grantId = process.env.AGILELYNX_FAILURE_CAPTURE_GRANT;
     delete process.env.AGILELYNX_FAILURE_CAPTURE_GRANT;
-    const captureDeadline = performance.now() + CAPTURE_ASSOCIATION_MS;
+    let captureDeadline = performance.now() + CAPTURE_ASSOCIATION_MS;
+    const checkpointText = process.env[CHECKPOINT_ENV];
+    const checkpointDeadline = performance.now() + CHECKPOINT_WAIT_MS;
+    this.#checkpointAbort = checkpointText !== undefined ? new AbortController() : undefined;
+    this.#pendingCheckpoint = undefined;
     this.#clearBindings();
     this.#registered.clear();
     this.#metaSeen.clear();
@@ -179,15 +189,24 @@ export default class AgilelynxReporter implements Reporter {
     let bridge: ReturnType<typeof createReporterBridge> | undefined;
     const bindings: ReporterRunBinding[] = [];
     let captureTarget: { client: AppClient; run: RegisteredRun; projects: ProjectInput[] } | undefined;
+    let checkpointFailure: string | undefined;
     try {
       if (this.#useBridge) this.#bridge = bridge = createReporterBridge(isCaptureId(grantId));
+      if (checkpointText !== undefined && (checkpointChoiceConsumed || !bridge)) throw checkpointError('checkpoint_run_authorization');
+      if (checkpointText !== undefined) checkpointChoiceConsumed = true;
+      const checkpoint = readCheckpointChoice(checkpointText);
+      if (checkpoint && checkpoint.kind !== 'protected' && checkpoint.kind !== 'ordinary')
+        throw checkpointError(`checkpoint_run_${checkpoint.kind}`);
       const projects: ProjectInput[] = [];
       // config.projects lists every configured project; the root suite holds only those being run (--project).
       const running = new Set(suite.suites.map((s) => s.project()?.name));
       for (const p of config.projects) {
         if (!running.has(p.name)) continue;
         const opt = (p.use as { agilelynx?: { envSpec?: string; appDataDir?: string } }).agilelynx;
-        if (!opt) continue;
+        if (!opt) {
+          if (checkpoint) throw checkpointError('checkpoint_run_profiles');
+          continue;
+        }
         const configDir = config.configFile ? dirname(config.configFile) : process.cwd();
         const arg = process.env['AGILELYNX_ENV'] || opt.envSpec;
         if (!arg) {
@@ -199,8 +218,12 @@ export default class AgilelynxReporter implements Reporter {
         });
       }
       const first = projects[0];
-      if (!first) return;
-      const firstClient = await this.#connect(first.dir);
+      if (!first) {
+        if (checkpoint) throw checkpointError('checkpoint_run_profiles');
+        return;
+      }
+      const firstClient = checkpoint ? await AppClient[checkpointForClient](first.dir, checkpointDeadline, this.#checkpointAbort!.signal)
+        : await this.#connect(first.dir);
       const captureEligible = bridge?.captureState && firstClient instanceof AppClient &&
         projects.every((p) => p.spec.version === 1 && p.dir === first.dir) &&
         new Set(projects.map((p) => p.name)).size === projects.length;
@@ -209,6 +232,17 @@ export default class AgilelynxReporter implements Reporter {
         playwrightVersion: config.version,
         packageVersion: readPackageVersion(),
       };
+      if (checkpoint) {
+        if (new Set(projects.map((p) => p.name)).size !== projects.length ||
+            projects.some((p) => p.spec.version !== 1 || p.dir !== first.dir)) throw checkpointError('checkpoint_run_profiles');
+        if (!(firstClient instanceof AppClient)) throw checkpointError('checkpoint_unavailable');
+        const run = await this.#registerCheckpoint(firstClient, projects, payload, checkpoint, checkpointDeadline, bindings);
+        if (captureEligible) {
+          captureDeadline = Math.min(checkpointDeadline, performance.now() + CAPTURE_ASSOCIATION_MS);
+          captureTarget = { client: firstClient, run, projects };
+        }
+        return;
+      }
       if ((!(firstClient instanceof AppClient) || firstClient.apiVersion < 3) && projects.every((p) => p.spec.version === 1)) {
         const run = await this.#registerLegacy(firstClient, projects, payload);
         if (captureEligible) captureTarget = { client: firstClient, run, projects };
@@ -257,16 +291,89 @@ export default class AgilelynxReporter implements Reporter {
         }
       }
     } catch (e) {
+      if (checkpointText !== undefined) {
+        checkpointFailure = e instanceof AgilelynxError ? e.code : 'checkpoint_unavailable';
+        await this.#interruptCheckpoint(checkpointDeadline);
+      }
       warn(`未登记本次运行：${errText(e)}`);
     } finally {
       try {
         if (captureTarget && isCaptureId(grantId) && bridge?.captureState)
           await this.#authorizeCapture(captureTarget, grantId, bridge.captureState, captureDeadline, bindings);
-        bridge?.publish(bindings);
+        bridge?.publish(bindings, checkpointFailure);
       } catch (error) {
         warn(`未传递本次运行关联：${errText(error)}`);
       }
     }
+  }
+
+  async #registerCheckpoint(client: AppClient, projects: ProjectInput[], payload: Omit<NewRun, 'projects'>,
+    choice: CheckpointChoice, deadline: number, bindings: ReporterRunBinding[]): Promise<RegisteredRun> {
+    const abort = this.#checkpointAbort!.signal;
+    const scope = await client.workspace(projects[0]!.spec);
+    const transport = await client[checkpointForClient](scope, deadline);
+    const projectIds = new Map<string, string[]>();
+    const body: NewRun = { ...payload, projects: projects.map(personalProject) };
+    const preparationDeadline = deadline - 2_000;
+    const targets = async () => {
+      if (choice.kind !== 'protected') return [];
+      if (!scope) throw checkpointError('checkpoint_unavailable');
+      const available = await scope.profiles((method, path, body) => transport.profileRequest(method, path, body, preparationDeadline, abort));
+      const selected = new Map<string, CheckpointStart>();
+      const names = new Set<string>();
+      for (const project of body.projects) {
+        project.profiles = project.profiles.slice(0, payload.workers);
+        if (project.profiles.length !== payload.workers) throw checkpointError('checkpoint_run_profiles');
+        const ordered = project.profiles.map((name) => {
+          const matches = available.filter((item) => item.name === name);
+          if (matches.length !== 1 || matches[0]!.kernelMajor !== project.kernelMajor)
+            throw checkpointError('checkpoint_run_profiles');
+          const { id } = matches[0]!;
+          names.add(name);
+          selected.set(id, choice.starts.get(name) ?? { kind: 'current' });
+          return id;
+        });
+        projectIds.set(project.project, ordered);
+      }
+      if ([...choice.starts.keys()].some((name) => !names.has(name))) throw checkpointError('checkpoint_run_profiles');
+      return [...selected].map(([profileId, start]) => ({ profileId, start }));
+    };
+    const accepted = (runId: string) => { this.#pendingCheckpoint = { runId, transport }; };
+    const ready = await prepareCheckpointRun({ request: scope ? (method, path, body, desktop, deadline, observe) =>
+      transport.request(method, path, body, desktop, deadline, { cancel: abort, observe }) : undefined,
+      choice, profiles: targets, run: body, accepted, deadline: preparationDeadline, signal: abort });
+    let id = ready?.runId;
+    if (!id && choice.kind === 'ordinary') {
+      if (abort.aborted) throw checkpointError('checkpoint_run_cancelled');
+      const response = await transport.request('POST', '/runs', body, false, preparationDeadline, { cancel: abort, observe: (reply) => {
+        const id = (reply.body as { id?: unknown } | null)?.id;
+        if (reply.status === 201 && isUuid(id)) accepted(id);
+      } });
+      const created = (response.body as { id?: unknown } | null)?.id;
+      if (response.status !== 201 || !isUuid(created)) throw checkpointError('checkpoint_run_required');
+      id = created;
+      accepted(id);
+      warn('已明确选择不带存档保护或指定起点继续');
+    }
+    if (!id || abort.aborted || performance.now() >= deadline) throw checkpointError('checkpoint_run_cancelled');
+    const run: RegisteredRun = { id, client: scope ?? client, scope, team: false, approvals: [], nextSeq: 0,
+      accepting: true, checkpoint: transport };
+    for (const p of projects) {
+      this.#registered.set(p.name, run);
+      bindings.push({ project: p.name, appDataDir: p.dir, envSpecDigest: p.digest, contextId: scope?.contextId ?? null, runId: id,
+        checkpoint: { decision: ready?.decision ?? 'ordinaryConfirmed', discoveryStamp: transport.discoveryStamp,
+          profileIds: projectIds.get(p.name) ?? [] } });
+    }
+    this.#pendingCheckpoint = undefined;
+    return run;
+  }
+
+  async #interruptCheckpoint(deadline: number): Promise<void> {
+    const pending = this.#pendingCheckpoint;
+    if (!pending) return;
+    this.#pendingCheckpoint = undefined;
+    try { await pending.transport.patch(pending.runId, { status: 'interrupted', endedAt: Math.floor(Date.now() / 1000) }, deadline); }
+    catch { warn('未能确认原运行的中断登记'); }
   }
 
   async #authorizeCapture(target: { client: AppClient; run: RegisteredRun; projects: ProjectInput[] }, grantId: string,
@@ -378,7 +485,9 @@ export default class AgilelynxReporter implements Reporter {
 
   async onEnd(result: FullResult): Promise<undefined> {
     this.#endDeadline = performance.now() + this.#endMs;
+    this.#checkpointAbort?.abort();
     if (this.#registered.size === 0) {
+      await this.#interruptCheckpoint(this.#endDeadline);
       this.#clearBindings();
       return undefined;
     }
@@ -400,7 +509,8 @@ export default class AgilelynxReporter implements Reporter {
     }
     const endedAt = Math.floor(Date.now() / 1000);
     for (const [run, totals] of totalsByRun) {
-      this.#enqueue(run, () => run.client.patchRun(run.id, { status: result.status, endedAt, totals }), '登记运行结果失败');
+      const patch = { status: result.status, endedAt, totals };
+      this.#enqueue(run, () => run.checkpoint ? run.checkpoint.patch(run.id, patch, this.#endDeadline) : run.client.patchRun(run.id, patch), '登记运行结果失败');
     }
     let timer: NodeJS.Timeout | undefined;
     const timedOut = new Promise<'timeout'>((resolve) => {

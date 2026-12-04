@@ -121,6 +121,18 @@ import { test, expect } from '@agilelynx/playwright';
 
 每个 worker 按 `parallelIndex` 取 `profiles[parallelIndex]` 对应的 Profile，所以 `workers` 必须 ≤ `profiles` 的个数，否则报 `env_spec_invalid`（暂不排队）。Profile 必须已在应用「档案」页建好，且浏览器内核大版本与 `kernelMajor` 一致。
 
+### 个人运行存档保护
+
+在支持 `checkpoint-run-v1` 的个人 App 工作区中，使用包的 fixture 和 reporter，可为单次命令明确授权完整 Profile 的运行前保护。
+
+```sh
+AGILELYNX_CHECKPOINT_RUN='{"kind":"protected","authorization":"fullProfile"}' npx playwright test
+```
+
+用 `starts` 数组指定起点，每项由 `profile`（Env Spec 中的档案名）和 `start` 组成。命名起点使用 `{"kind":"named","name":"Staging"}`，报告复跑可使用 `{"kind":"generation","generationId":"原运行报告中的代 ID"}`。未指定的档案从当前状态开始准备。
+
+可用 `"interaction":"desktop"` 替换 `"authorization":"fullProfile"`，由支持 `desktop-v1` 的 App 提示本次授权。准备失败、拒绝或关闭提示时，本次运行保持零启动。另选普通继续时执行新命令，传入 `{"kind":"ordinary","confirmation":"continueWithoutProtection","after":"protection"}`。原尝试指定了起点时，`after` 写 `namedStart`。
+
 ## 持久 Profile 的语义
 
 Profile 是应用里持久的档案，包通过 CDP 连到它的默认 context：

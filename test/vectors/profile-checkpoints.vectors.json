@@ -1,0 +1,128 @@
+{
+  "version": "checkpoint-local-v1",
+  "runProtectionVersion": "checkpoint-run-v1",
+  "status": "a4-local",
+  "scope": "personal-api3",
+  "fixtures": {
+    "workspaceId": "11111111-1111-4111-8111-111111111111",
+    "profileId": "22222222-2222-4222-8222-222222222222",
+    "checkpointId": "33333333-3333-4333-8333-333333333333",
+    "generationId": "44444444-4444-4444-8444-444444444444",
+    "operationId": "55555555-5555-4555-8555-555555555555"
+  },
+  "runProtectionFixtures": {
+    "requestId": "66666666-6666-4666-8666-666666666666",
+    "runId": "77777777-7777-4777-8777-777777777777"
+  },
+  "vectors": [
+    {"id":"capability","request":{"method":"GET","path":"/profile-checkpoints"},"response":{"status":200,"body":{"version":"checkpoint-local-v1"}},"effect":"allow negotiated extension"},
+    {"id":"restore-exact-generation","request":{"method":"POST","path":"/profiles/{profileId}/checkpoint-operations","body":{"operationId":"55555555-5555-4555-8555-555555555555","action":"restore","generationId":"44444444-4444-4444-8444-444444444444"}},"response":{"status":202,"body":{"operationId":"55555555-5555-4555-8555-555555555555","status":"pending"}},"effect":"bind immutable generation, no alternate input"},
+    {"id":"restore-with-mutable-slot","request":{"method":"POST","path":"/profiles/{profileId}/checkpoint-operations","body":{"operationId":"55555555-5555-4555-8555-555555555555","action":"restore","checkpointId":"33333333-3333-4333-8333-333333333333"}},"response":{"status":400,"error":"invalid_request"},"effect":"no operation"},
+    {"id":"operation-reused-with-different-input","precondition":"operationId already accepted with different content","response":{"status":409,"error":"checkpoint_operation_conflict"},"effect":"keep original operation"},
+    {"id":"wrong-owner","precondition":"operation or Profile not visible to authenticated Personal writer","response":{"status":404,"error":"checkpoint_not_found"},"effect":"no cross-scope lookup"},
+    {"id":"uncertain-stop","precondition":"valid stop response but another writer remains","response":{"status":202},"effect":"no publication","operation":{"status":"failed","error":{"code":"checkpoint_stop_unproven"}}},
+    {"id":"missing-exact","precondition":"recorded build missing; a newer build exists","response":{"status":202},"effect":"no fallback launch","operation":{"status":"failed","error":{"code":"checkpoint_kernel_missing"}}},
+    {"id":"artifact-replaced","precondition":"registered version and build match but artifact digest differs","response":{"status":202},"effect":"no fallback launch","operation":{"status":"failed","error":{"code":"checkpoint_kernel_mismatch"}}},
+    {"id":"unknown-entitlement","precondition":"no trustworthy current entitlement","response":{"status":202},"effect":"no new reservation; retain history","operation":{"status":"failed","error":{"code":"checkpoint_entitlement_unavailable"}}},
+    {"id":"anonymous-ticket-without-checkpoint-entitlement","stage":"A3","precondition":"anonymous first launch ticket is valid; current trusted entitlement is missing","response":{"status":202},"effect":"no Free checkpoint grant or reservation","operation":{"status":"failed","error":{"code":"checkpoint_entitlement_unavailable"}}},
+    {"id":"frozen-downgrade-slot","precondition":"a different slot was selected as the fixed Free slot","response":{"status":202},"effect":"retain all generations","operation":{"status":"failed","error":{"code":"checkpoint_slot_frozen"}}},
+    {"id":"pin-automatic-history","stage":"A4","precondition":"published unexpired automatic generation and current Personal entitlement","request":{"method":"POST","path":"/profiles/{profileId}/checkpoint-operations","body":{"operationId":"55555555-5555-4555-8555-555555555555","action":"pin","checkpointId":"33333333-3333-4333-8333-333333333333","generationId":"44444444-4444-4444-8444-444444444444"}},"response":{"status":202,"body":{"operationId":"55555555-5555-4555-8555-555555555555","status":"pending"}},"effect":"upon commit free one automatic slot, retain same total slot, original deadline, generation and references"},
+    {"id":"unpin-before-original-expiry","stage":"A4","precondition":"pinned automatic generation, original deadline pending, automatic quota available","request":{"method":"POST","path":"/profiles/{profileId}/checkpoint-operations","body":{"operationId":"55555555-5555-4555-8555-555555555555","action":"unpin","checkpointId":"33333333-3333-4333-8333-333333333333","generationId":"44444444-4444-4444-8444-444444444444"}},"response":{"status":202,"body":{"operationId":"55555555-5555-4555-8555-555555555555","status":"pending"}},"effect":"upon commit return to the original automatic expiry, count within automatic quota, keep existing references"},
+    {"id":"unpin-after-original-expiry-with-reference","stage":"A4","precondition":"original automatic deadline elapsed while pinned, automatic quota available, a run still holds a reference","response":{"status":202},"effect":"upon commit expire immediately, forbid new reads and references, retain bytes while original reference is held"},
+    {"id":"unpin-at-automatic-cap-with-reservations","stage":"A4","precondition":"automatic history plus reservations already at limit","response":{"status":202},"effect":"keep pinned generation, original deadline and references; no other slot is evicted","operation":{"status":"failed","error":{"code":"checkpoint_limit"}}},
+    {"id":"pin-stale-generation","stage":"A4","precondition":"slot now points to a different generation","response":{"status":202},"effect":"do not change current generation, retention or existing references","operation":{"status":"failed","error":{"code":"checkpoint_generation_changed"}}},
+    {"id":"expired-run-generation","precondition":"the exact run generation expired; replacement is available","response":{"status":202},"effect":"do not substitute the replacement","operation":{"status":"failed","error":{"code":"checkpoint_expired"}}},
+    {"id":"unknown-publish","precondition":"the restore journal cannot yet prove the terminal state","response":{"status":202},"effect":"protect current and rollback copies, block spawn","operation":{"status":"blockedRecovery","error":{"code":"checkpoint_recovery_required"}}},
+    {"id":"strict-no-null","stage":"A4","request":{"method":"POST","path":"/profiles/{profileId}/checkpoint-operations","body":{"operationId":"55555555-5555-4555-8555-555555555555","action":"replace","checkpointId":"33333333-3333-4333-8333-333333333333","generationId":null}},"response":{"status":400,"error":"invalid_request"}},
+    {"id":"strict-duplicate-field","stage":"A4","request":{"method":"POST","path":"/profiles/{profileId}/checkpoint-operations","rawBody":"{\"operationId\":\"55555555-5555-4555-8555-555555555555\",\"action\":\"create\",\"name\":\"A\",\"name\":\"B\"}"},"response":{"status":400,"error":"invalid_request"}},
+    {"id":"wrong-context","stage":"A4","precondition":"same bearer but stale account context","response":{"status":403,"error":"local_scope_changed"}},
+    {"id":"interrupted-before-file-journal","stage":"A4","precondition":"accepted request existed on restart without an underlying file action","response":{"status":200},"operation":{"status":"failed","error":{"code":"checkpoint_interrupted"}}},
+    {"id":"force-closed-managed-session","stage":"A4","precondition":"the explicitly owned browser had to be force stopped","response":{"status":202},"operation":{"status":"failed","error":{"code":"checkpoint_forced_stop"}}},
+    {"id":"copy-enospc","stage":"A4","precondition":"copy fails while staging and rollback proves originals kept","response":{"status":202},"operation":{"status":"failed","error":{"code":"checkpoint_space"}}},
+    {"id":"invalid-archive","stage":"A4","precondition":"generation is visible but archive checksum differs","response":{"status":202},"operation":{"status":"failed","error":{"code":"checkpoint_invalid"}}},
+    {"id":"a4-manual-only-protection","stage":"A5","intent":"protection","interaction":"nonInteractive","request":{"method":"GET","path":"/profile-checkpoints"},"response":{"status":200,"body":{"version":"checkpoint-local-v1"}},"followUp":{"request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":404}},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"fail before any browser start"},
+    {"id":"a4-manual-only-namedStart","stage":"A5","intent":"namedStart","interaction":"nonInteractive","request":{"method":"GET","path":"/profile-checkpoints"},"response":{"status":200,"body":{"version":"checkpoint-local-v1"}},"followUp":{"request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":404}},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"fail before any browser start"},
+    {"id":"run-capability","stage":"A5","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":200,"headers":{"cache-control":"no-store"},"body":{"version":"checkpoint-run-v1"}},"effect":"allow run admission"},
+    {"id":"old-app-ordinary-run","stage":"A5","intent":"ordinary","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":404},"mayAttemptOrdinaryStart":true,"effect":"keep ordinary client flow"},
+    {"id":"unknown-version-ordinary-run","stage":"A5","intent":"ordinary","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":200,"body":{"version":"checkpoint-run-v99"}},"mayAttemptOrdinaryStart":true,"effect":"keep ordinary client flow"},
+    {"id":"old-app-required-protection","stage":"A5","intent":"protection","interaction":"nonInteractive","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":404},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"fail before any browser start"},
+    {"id":"unknown-version-required-protection","stage":"A5","intent":"protection","interaction":"nonInteractive","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":200,"body":{"version":"checkpoint-run-v99"}},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"fail before any browser start"},
+    {"id":"old-app-required-named-start","stage":"A5","intent":"namedStart","interaction":"nonInteractive","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":404},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"fail before any browser start"},
+    {"id":"unknown-version-required-named-start","stage":"A5","intent":"namedStart","interaction":"nonInteractive","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":200,"body":{"version":"checkpoint-run-v99"}},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"fail before any browser start"},
+    {"id":"old-app-interactive-dismissed","stage":"A5","intent":"protection","interaction":"dismissed","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":404},"followUp":null,"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"leave run unstarted"},
+    {"id":"unknown-version-interactive-cancelled","stage":"A5","intent":"namedStart","interaction":"cancelled","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":200,"body":{"version":"checkpoint-run-v99"}},"followUp":null,"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"leave run unstarted"},
+    {"id":"supported-interactive-cancelled","stage":"A5","intent":"protection","interaction":"cancelled","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":200,"body":{"version":"checkpoint-run-v1"}},"followUp":null,"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"leave run unstarted"},
+    {"id":"supported-interactive-dismissed","stage":"A5","intent":"namedStart","interaction":"dismissed","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":200,"body":{"version":"checkpoint-run-v1"}},"followUp":null,"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false,"effect":"leave run unstarted"},
+    {"id":"old-app-interactive-confirmed-ordinary","stage":"A5","intent":"protection","interaction":"confirmedOrdinary","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":404},"followUp":{"request":{"method":"POST","path":"/runs"}},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":true,"effect":"record separate ordinary attempt using normal run registration"},
+    {"id":"unknown-version-interactive-confirmed-ordinary","stage":"A5","intent":"namedStart","interaction":"confirmedOrdinary","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":200,"body":{"version":"checkpoint-run-v99"}},"followUp":{"request":{"method":"POST","path":"/runs"}},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":true,"effect":"record separate ordinary attempt using normal run registration"},
+    {
+      "id": "admit-protected-named-start",
+      "stage": "A5",
+      "request": {
+        "method": "POST",
+        "path": "/run-checkpoint-protection",
+        "body": {
+          "version": "checkpoint-run-v1",
+          "requestId": "66666666-6666-4666-8666-666666666666",
+          "kind": "protected",
+          "authorization": "fullProfile",
+          "run": {
+            "workers": 1,
+            "playwrightVersion": "1.56.0",
+            "packageVersion": "0.1.0",
+            "projects": [{"project":"chromium","envSpec":{"version":1,"name":"staging","kernelMajor":152,"profiles":["qa-a"]},"kernelMajor":152,"profiles":["qa-a"],"mode":"agilelynx"}]
+          },
+          "profiles": [{"profileId":"22222222-2222-4222-8222-222222222222","start":{"kind":"named","name":"Staging"}}]
+        }
+      },
+      "response": {"status":202,"body":{"runId":"77777777-7777-4777-8777-777777777777","status":"preparing","decision":"protected","profiles":[{"profileId":"22222222-2222-4222-8222-222222222222","source":"named","generationId":"44444444-4444-4444-8444-444444444444"}]}},
+      "mayAttemptProtectedStart": false,
+      "mayAttemptOrdinaryStart": false
+    },
+    {"id":"poll-protected-ready","stage":"A5","request":{"method":"GET","path":"/runs/{runId}/checkpoint-protection"},"response":{"status":200,"body":{"runId":"77777777-7777-4777-8777-777777777777","status":"ready","decision":"protected","profiles":[{"profileId":"22222222-2222-4222-8222-222222222222","source":"named","generationId":"44444444-4444-4444-8444-444444444444"}]}},"mayAttemptProtectedStart":true,"mayAttemptOrdinaryStart":false},
+    {"id":"admit-protected-name-missing","stage":"A5","precondition":"an otherwise eligible named start has no current slot under that name","request":{"method":"POST","path":"/run-checkpoint-protection"},"response":{"status":404,"error":"checkpoint_not_found"},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false},
+    {"id":"admit-protected-generation-expired","stage":"A5","precondition":"an otherwise eligible start requests an expired unpinned generation","request":{"method":"POST","path":"/run-checkpoint-protection"},"response":{"status":410,"error":"checkpoint_expired"},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false},
+    {"id":"poll-protected-rejected","stage":"A5","precondition":"preflight finds the bound build missing","request":{"method":"GET","path":"/runs/{runId}/checkpoint-protection"},"response":{"status":200,"body":{"runId":"77777777-7777-4777-8777-777777777777","status":"rejected","decision":"protected","profiles":[{"profileId":"22222222-2222-4222-8222-222222222222","source":"named","generationId":"44444444-4444-4444-8444-444444444444"}],"error":{"code":"checkpoint_kernel_missing","message":"The exact browser build is missing."},"terminal":"failed"}},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false},
+    {
+      "id": "supported-interactive-confirmed-ordinary",
+      "stage": "A5",
+      "intent": "namedStart",
+      "interaction": "confirmedOrdinary",
+      "request": {
+        "method": "POST",
+        "path": "/run-checkpoint-protection",
+        "body": {
+          "version": "checkpoint-run-v1",
+          "requestId": "88888888-8888-4888-8888-888888888888",
+          "kind": "ordinary",
+          "confirmation": "continueWithoutProtection",
+          "after": "namedStart",
+          "run": {
+            "workers": 1,
+            "playwrightVersion": "1.56.0",
+            "packageVersion": "0.1.0",
+            "projects": [{"project":"chromium","envSpec":{"version":1,"name":"staging","kernelMajor":152,"profiles":["qa-a"]},"kernelMajor":152,"profiles":["qa-a"],"mode":"agilelynx"}]
+          }
+        }
+      },
+      "response": {"status":200,"body":{"runId":"99999999-9999-4999-8999-999999999999","status":"ready","decision":"ordinaryConfirmed","profiles":[]}},
+      "mayAttemptProtectedStart": false,
+      "mayAttemptOrdinaryStart": true,
+      "effect": "start with the new run ID using the ordinary start request"
+    },
+    {"id":"run-request-reused-with-different-input","stage":"A5","precondition":"requestId already accepted with different content","response":{"status":409,"error":"checkpoint_run_conflict"},"effect":"keep original run and decision"},
+    {"id":"start-while-run-preparing","stage":"A5","precondition":"matching protected run and Profile, run preparation is pending","request":{"method":"POST","path":"/profiles/{profileId}/start","body":{"attemptId":"12121212-1212-4212-8212-121212121212","runId":"77777777-7777-4777-8777-777777777777","project":"chromium","parallelIndex":0,"checkpointProtection":"checkpoint-run-v1"}},"response":{"status":409,"error":"checkpoint_run_pending"},"mayAttemptProtectedStart":false},
+    {"id":"start-protected-run-without-marker","stage":"A5","precondition":"matching protected run and Profile, run preparation is ready","request":{"method":"POST","path":"/profiles/{profileId}/start","body":{"attemptId":"13131313-1313-4313-8313-131313131313","runId":"77777777-7777-4777-8777-777777777777","project":"chromium","parallelIndex":0}},"response":{"status":409,"error":"checkpoint_run_required"},"mayAttemptOrdinaryStart":false},
+    {"id":"start-only-profile-while-reserved","stage":"A5","precondition":"the Profile is reserved by a protected run","request":{"method":"POST","path":"/profiles/{profileId}/start","body":{"attemptId":"14141414-1414-4414-8414-141414141414","runId":null,"project":null,"parallelIndex":null}},"response":{"status":409,"error":"checkpoint_profile_busy"},"mayAttemptOrdinaryStart":false},
+    {"id":"run-view-other-scope","stage":"A5","precondition":"run is not visible to the authenticated personal writer","request":{"method":"GET","path":"/runs/{runId}/checkpoint-protection"},"response":{"status":404,"error":"checkpoint_run_not_found"},"mayAttemptProtectedStart":false},
+    {"id":"desktop-run-capability","stage":"A5b","request":{"method":"GET","path":"/run-checkpoint-protection"},"response":{"status":200,"headers":{"x-agilelynx-checkpoint-interaction":"desktop-v1"},"body":{"version":"checkpoint-run-v1"}}},
+    {"id":"desktop-run-required-on-headless","stage":"A5b","request":{"method":"POST","path":"/run-checkpoint-protection","headers":{"x-agilelynx-checkpoint-interaction":"desktop-v1"}},"response":{"status":404,"error":"checkpoint_run_desktop_unavailable"},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false},
+    {"id":"desktop-run-cancel","stage":"A5b","request":{"method":"POST","path":"/run-checkpoint-protection","headers":{"x-agilelynx-checkpoint-interaction":"desktop-v1"}},"response":{"status":409,"error":"checkpoint_run_cancelled"},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false},
+    {"id":"desktop-run-dismiss","stage":"A5b","request":{"method":"POST","path":"/run-checkpoint-protection","headers":{"x-agilelynx-checkpoint-interaction":"desktop-v1"}},"response":{"status":409,"error":"checkpoint_run_dismissed"},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false},
+    {"id":"desktop-run-confirmation-expired","stage":"A5b","request":{"method":"POST","path":"/run-checkpoint-protection","headers":{"x-agilelynx-checkpoint-interaction":"desktop-v1"}},"response":{"status":409,"error":"checkpoint_run_prompt_expired"},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false},
+    {"id":"desktop-run-prompt-contention","stage":"A5b","request":{"method":"POST","path":"/run-checkpoint-protection","headers":{"x-agilelynx-checkpoint-interaction":"desktop-v1"}},"response":{"status":409,"error":"checkpoint_run_prompt_pending"},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false},
+    {"id":"desktop-run-ordinary-explicit-confirmation","stage":"A5b","request":{"method":"POST","path":"/run-checkpoint-protection","headers":{"x-agilelynx-checkpoint-interaction":"desktop-v1"}},"response":{"status":200,"body":{"runId":"99999999-9999-4999-8999-999999999999","status":"ready","decision":"ordinaryConfirmed","profiles":[]}},"precondition":"ordinary request with a new requestId and a matching desktop confirmation","mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":true},
+    {"id":"desktop-run-request-resubmitted-during-prompt","stage":"A5b","precondition":"same requestId as a current desktop prompt, desktop header missing","request":{"method":"POST","path":"/run-checkpoint-protection"},"response":{"status":409,"error":"checkpoint_run_conflict"},"mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false},
+    {"id":"desktop-run-interaction-changed-on-replay","stage":"A5b","request":{"method":"POST","path":"/run-checkpoint-protection"},"response":{"status":409,"error":"checkpoint_run_conflict"},"precondition":"same requestId previously accepted via desktop; desktop header missing","mayAttemptProtectedStart":false,"mayAttemptOrdinaryStart":false}
+  ]
+}

@@ -13,6 +13,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(here, 'fixtures.config.ts');
 const MULTI = join(here, 'reporter.config.ts');
 const REPORT = { AGILELYNX_TEST_REPORTER: '1' };
+const PROTECT = { ...REPORT, AGILELYNX_CHECKPOINT_RUN: '{"kind":"protected","authorization":"fullProfile"}' };
 const NOT_REGISTERED = '未登记本次运行';
 
 let fake: FakeApp;
@@ -83,6 +84,100 @@ const theRun = () => {
   return [...fake.runs.values()][0]!;
 };
 const signalsOf = () => [...theRun().signals.values()].sort((a, b) => a.seq - b.seq);
+
+test('explicit protection against API2 produces zero registrations and starts', async () => {
+  const result = await runChild(FIXTURES, 'fallback', writeSpec(baseSpec()), 1, PROTECT);
+  expect(result.code, result.out).toBe(1);
+  expect(fake.requests.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([]);
+});
+
+for (const outcome of ['ready', 'rejected', 'discovery-changed'] as const) test(`A5 worker barrier with ${outcome} preparation`, async () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const context = { accountContextId: uuid(1), personalWorkspaceId: uuid(2), accountId: uuid(3) };
+  const profileIds = [uuid(4), uuid(5)];
+  const prefix = `/workspaces/${context.personalWorkspaceId}`;
+  const runId = uuid(6);
+  const runPath = `${prefix}/runs/${runId}`;
+  const readyProfiles = profileIds.map((profileId, index) => ({ profileId, source: 'current', generationId: uuid(20 + index), automaticUntil: 2000000000 }));
+  const view = { runId, decision: 'protected', profiles: readyProfiles };
+  fake.respond('GET', '/status', 200, { version: '0.1.0', apiVersion: 3 });
+  fake.respond('GET', '/context', 200, context);
+  fake.respond('GET', `${prefix}/profiles`, 200, { items: profileIds.map((id, index) => ({ id,
+    name: ['qa-a', 'qa-b'][index], kernelMajor: major, running: false, hasBaseline: false })), nextCursor: null });
+  fake.respond('GET', `${prefix}/run-checkpoint-protection`, 200, { version: 'checkpoint-run-v1' });
+  fake.respond('POST', `${prefix}/run-checkpoint-protection`, 202, { ...view, status: 'preparing',
+    profiles: profileIds.map((profileId) => ({ profileId, source: 'current' })) });
+  const polling = fake.holdResponse('GET', `${runPath}/checkpoint-protection`);
+  for (const [slot, profileId] of profileIds.entries()) {
+    fake.respond('POST', `${prefix}/profiles/${profileId}/start`, 200, {
+      cdpReady: true, cdpEndpoint: `http://${new URL(slot === 0 ? cdpA.endpoint : cdpB.endpoint).host}`,
+      kernelBuild: 5, chromiumVersion: `${major}.0`, warnings: [],
+      instanceId: uuid(30 + slot), claimId: uuid(40 + slot), profileId, profileUsageId: null, stateRevision: null,
+    });
+    fake.respond('POST', `${prefix}/profiles/${profileId}/stop`, 200, { stopped: true, operationId: null, syncState: 'ready' });
+  }
+  fake.respond('PATCH', runPath, 204);
+  fake.respond('POST', `${runPath}/signals`, 204);
+  const child = runChild(FIXTURES, 'basic', writeSpec({ ...baseSpec(), profiles: ['qa-a', 'qa-b', 'qa-unused'] }), 2, PROTECT);
+  const poll = await Promise.race([polling, child.then(({ out }) => { throw new Error(`No checkpoint status poll: ${out}`); })]);
+  try {
+    expect(fake.requests.some(({ path }) => path.endsWith('/start'))).toBe(false);
+  } finally {
+    if (outcome === 'discovery-changed') fake.rotateToken();
+    poll.reply(200, outcome === 'rejected' ? { ...view, status: 'rejected', terminal: 'failed',
+      error: { code: 'checkpoint_kernel_missing', message: 'The exact browser build is missing.' } } : { ...view, status: 'ready' });
+  }
+  const result = await child;
+  expect(result.code, result.out).toBe(outcome === 'ready' ? 0 : 1);
+  const admitted = fake.requests.find(({ method, path }) => method === 'POST' && path === `${prefix}/run-checkpoint-protection`)!;
+  expect(admitted.body).toMatchObject({ kind: 'protected', authorization: 'fullProfile',
+    profiles: profileIds.map((profileId) => ({ profileId, start: { kind: 'current' } })),
+    run: { projects: [{ project: 'basic', profiles: ['qa-a', 'qa-b'] }] } });
+  const starts = fake.requests.filter(({ path }) => path.endsWith('/start'));
+  if (outcome !== 'ready') {
+    expect(starts).toHaveLength(0);
+    expect(fake.requests.some(({ method, path }) => method === 'POST' && path === `${prefix}/runs`)).toBe(false);
+    const terminal = fake.requests.filter(({ method, path }) => method === 'PATCH' && path === runPath);
+    expect(terminal.map(({ body }) => body)).toEqual(outcome === 'rejected' ? [expect.objectContaining({ status: 'interrupted' })] : []);
+    return;
+  }
+  expect(starts).toHaveLength(2);
+  for (const [parallelIndex, profileId] of profileIds.entries()) {
+    expect(starts.find(({ path }) => path === `${prefix}/profiles/${profileId}/start`)?.body).toMatchObject({
+      runId, project: 'basic', parallelIndex, checkpointProtection: 'checkpoint-run-v1',
+    });
+  }
+  expect(fake.requests.filter(({ path }) => path.endsWith('/stop'))).toHaveLength(2);
+  expect(fake.requests.filter(({ method, path }) => method === 'PATCH' && path === runPath).at(-1)?.body).toMatchObject({ status: 'passed' });
+});
+
+test('an explicitly confirmed ordinary API2 attempt registers a fresh run before any unmarked start', async () => {
+  const runId = '00000000-0000-4000-8000-000000000027';
+  fake.respond('POST', '/runs', 201, { id: runId });
+  fake.respond('PATCH', `/runs/${runId}`, 204);
+  fake.respond('POST', `/runs/${runId}/signals`, 204);
+  const spec = writeSpec(baseSpec());
+  expect((await runChild(FIXTURES, 'basic', spec, 2, PROTECT)).code).toBe(1);
+  expect(fake.requests.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([]);
+  fake.clearRequests();
+  const confirmed = { ...REPORT,
+    AGILELYNX_CHECKPOINT_RUN: '{"kind":"ordinary","confirmation":"continueWithoutProtection","after":"protection"}' };
+  const result = await runChild(FIXTURES, 'basic', spec, 2, confirmed);
+  expect(result.code, result.out).toBe(0);
+  const posts = fake.requests.filter(({ method }) => method === 'POST');
+  expect(posts[0]?.path).toBe('/runs');
+  expect(posts.filter(({ path }) => path.endsWith('/start'))).toHaveLength(2);
+  expect(posts.filter(({ path }) => path.endsWith('/start')).every(({ body }) =>
+    typeof body === 'object' && body !== null && !Object.hasOwn(body, 'checkpointProtection'))).toBe(true);
+  expect(result.out).toContain('已明确选择不带存档保护或指定起点继续');
+});
+
+test('an opted-in worker without the reporter refuses to start', async () => {
+  const result = await runChild(FIXTURES, 'basic', writeSpec(baseSpec()), 1,
+    { AGILELYNX_TEST_REPORTER: '', AGILELYNX_CHECKPOINT_RUN: PROTECT.AGILELYNX_CHECKPOINT_RUN });
+  expect(result.code, result.out).toBe(1);
+  expect(fake.requests.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([]);
+});
 
 test('run registered with project env spec', async () => {
   const spec = writeSpec(baseSpec());

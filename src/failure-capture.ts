@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { readDiscovery } from './discovery.js';
+import { dirname } from 'node:path';
+import { readPinnedDiscovery, type Discovery } from './discovery.js';
+import { strictJson } from './strict-json.js';
 import { errorFromBody, AgilelynxError, hintFor } from './errors.js';
 import type { AccountContext } from './scoped-client.js';
 
@@ -114,24 +114,6 @@ function validAttempt(value: unknown): value is Dict & CaptureAttempt {
     value.status !== value.expectedStatus;
 }
 
-/** JSON.parse validates the entire grammar. Check decoded member names before trusting the result. */
-function strictJson(raw: string): unknown {
-  const parsed: unknown = JSON.parse(raw);
-  const objects: (Set<string> | undefined)[] = [];
-  for (const match of raw.matchAll(/"(?:[^"\\]|\\[\s\S])*"(\s*:)?|[{}\[\]]/g)) {
-    const token = match[0];
-    if (token === '{' || token === '[') objects.push(token === '{' ? new Set<string>() : undefined);
-    else if (token === '}' || token === ']') objects.pop();
-    else if (match[1]) {
-      const key = JSON.parse(token.slice(0, -match[1].length)) as string;
-      const keys = objects.at(-1)!;
-      if (keys.has(key)) throw new Error('Duplicate capture JSON member');
-      keys.add(key);
-    }
-  }
-  return parsed;
-}
-
 export function readCaptureRef(values: readonly { name: string; contentType: string; path?: string; body?: Buffer }[]): CaptureRef | undefined {
   const refs = values.filter(({ name }) => name === CAPTURE_REF_NAME);
   if (refs.length !== 1) return undefined;
@@ -161,36 +143,10 @@ export class CaptureRunState {
 }
 
 type Locator = { port: number; token: string };
-type Discovery = Locator & { stamp: string };
 const sameLocator = (one: Locator, two: Locator): boolean => one.port === two.port && one.token === two.token;
-
-async function readCaptureDiscovery(dir: string, signal: AbortSignal): Promise<Discovery> {
-  async function stamp(): Promise<string> {
-    const stats = await Promise.all(['api_port', 'api_token'].map((name) => stat(join(dir, name), { bigint: true })));
-    return stats.map((s) => `${s.dev}:${s.ino}:${s.birthtimeNs}:${s.ctimeNs}:${s.mtimeNs}:${s.size}`).join('/');
-  }
-  const before = await stamp();
-  const locator = await readDiscovery(dir, signal);
-  if (before !== await stamp()) throw new Error('Capture discovery changed');
-  signal.throwIfAborted();
-  return { ...locator, stamp: before };
-}
 
 function deadlineSignal(deadline: number): AbortSignal {
   return AbortSignal.timeout(Math.max(0, Math.ceil(deadline - performance.now())));
-}
-
-async function currentDiscovery(dir: string, signal: AbortSignal): Promise<Discovery> {
-  signal.throwIfAborted();
-  let abort: (() => void) | undefined;
-  try {
-    return await Promise.race([readCaptureDiscovery(dir, signal), new Promise<never>((_, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-    })]);
-  } finally {
-    if (abort) signal.removeEventListener('abort', abort);
-  }
 }
 
 async function responseBody(response: Response): Promise<unknown> {
@@ -229,7 +185,7 @@ export class FailureCaptureClient {
     context?: AccountContext, expectedStamp?: string): Promise<FailureCaptureClient | undefined> {
     if (!state.active() || performance.now() >= deadline) return undefined;
     try {
-      const discovery = await currentDiscovery(dir, deadlineSignal(deadline));
+      const discovery = await readPinnedDiscovery(dir, deadlineSignal(deadline));
       if (!sameLocator(discovery, locator) || (!context && expectedStamp !== undefined && discovery.stamp !== expectedStamp)) {
         state.close();
         return undefined;
@@ -326,7 +282,7 @@ export class FailureCaptureClient {
   async #check(signal: AbortSignal, recover = false): Promise<boolean> {
     if (signal.aborted || !this.active()) return false;
     try {
-      const current = await currentDiscovery(this.dir, signal);
+      const current = await readPinnedDiscovery(this.dir, signal);
       const changed = !sameLocator(current, this.#discovery) || current.stamp !== this.#discovery.stamp;
       if ((!this.context && (changed || recover)) ||
           (this.context && !await this.#proveContext(current, signal, changed || recover))) {

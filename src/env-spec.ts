@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { AgilelynxError } from './errors.js';
+import { duplicateJsonKey } from './strict-json.js';
 
 export interface EnvSpec {
   version: 1;
@@ -194,25 +195,9 @@ export function validateEnvSpec(input: unknown): EnvSpec {
   return o as unknown as EnvSpec;
 }
 
-/** JSON.parse discards duplicate keys. For valid JSON, a string followed by a colon is an object key. */
-function rejectDuplicateKeys(text: string): void {
-  const containers: (Set<string> | null)[] = [];
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}\[\]]/g)) {
-    const token = match[0];
-    if (token === '{') containers.push(new Set());
-    else if (token === '[') containers.push(null);
-    else if (token === '}' || token === ']') containers.pop();
-    else if (token.endsWith(':')) {
-      const key = JSON.parse(token.slice(0, -1)) as string;
-      const keys = containers.at(-1)!;
-      if (keys.has(key)) fail('json', `重复的 Env Spec 键 "${key}"`, key);
-      keys.add(key);
-    }
-  }
-}
-
 function validateTeamSpec(root: Obj, text: string): EnvSpecV2 {
-  rejectDuplicateKeys(text);
+  const duplicate = duplicateJsonKey(text);
+  if (duplicate !== undefined) fail('json', `重复的 Env Spec 键 "${duplicate}"`, duplicate);
   const { workspaceId, groupId, profiles, ...shared } = root;
   if (!isUuid(workspaceId)) rangeErr('workspaceId', '须为标准小写 UUID');
   if (!isUuid(groupId)) rangeErr('groupId', '须为标准小写 UUID');

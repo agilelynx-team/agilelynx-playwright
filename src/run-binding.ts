@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isUuid } from './env-spec.js';
 import { CAPTURE_ASSOCIATION_MS, CaptureRunState, isCaptureId, isWorkerGrant, type WorkerGrant } from './failure-capture.js';
+import { checkpointError, validateCheckpointBinding, type CheckpointBinding } from './checkpoint-run.js';
 
 // Playwright may fork workers while asynchronous reporter registration is pending.
 const RUN_BINDINGS_ENV = 'AGILELYNX_REPORTER_BINDINGS_FILE';
@@ -18,6 +19,7 @@ export interface ReporterRunBinding {
   contextId: string | null;
   runId: string;
   capture?: { grant: WorkerGrant; discoveryStamp: string };
+  checkpoint?: CheckpointBinding;
 }
 
 export const envSpecDigest = (text: string): string => createHash('sha256').update(text).digest('hex');
@@ -30,9 +32,9 @@ export function createReporterBridge(optIn = false) {
   process.env[RUN_BINDINGS_ENV] = file;
   return {
     captureState: optIn ? captureStateFor(file) : undefined,
-    publish(bindings: ReporterRunBinding[]): void {
+    publish(bindings: ReporterRunBinding[], failure?: string): void {
       if (closed) return;
-      writeFileSync(staged, JSON.stringify(bindings), { mode: 0o600 });
+      writeFileSync(staged, JSON.stringify(failure === undefined ? bindings : { failure }), { mode: 0o600 });
       renameSync(staged, file);
     },
     close(): void {
@@ -49,27 +51,33 @@ function captureStateFor(file: string): CaptureRunState {
 }
 
 export async function reporterRunBinding(project: string, apiVersion = 3,
-  deadline = performance.now() + CAPTURE_ASSOCIATION_MS): Promise<(ReporterRunBinding & { captureState?: CaptureRunState }) | undefined> {
+  deadline = performance.now() + CAPTURE_ASSOCIATION_MS, checkpoint = false): Promise<(ReporterRunBinding & { captureState?: CaptureRunState }) | undefined> {
   const file = process.env[RUN_BINDINGS_ENV];
   if (!file) return undefined;
   const hasCapture = basename(file) === CAPTURE_BINDINGS_FILE;
-  if (apiVersion < 3 && !hasCapture) return undefined;
+  if (apiVersion < 3 && !hasCapture && !checkpoint) return undefined;
   do {
     try {
-      const bindings = JSON.parse(await readFile(file, 'utf8')) as ReporterRunBinding[];
+      const bindings = JSON.parse(await readFile(file, 'utf8')) as ReporterRunBinding[] | { failure?: unknown };
+      if (!Array.isArray(bindings)) {
+        if (checkpoint && typeof bindings?.failure === 'string' && /^[a-z_]+$/.test(bindings.failure)) throw checkpointError(bindings.failure);
+        return undefined;
+      }
       const matches = bindings.filter((entry) => entry?.project === project);
       const entry = matches.find((item) => typeof item.appDataDir === 'string' && typeof item.envSpecDigest === 'string' &&
         (apiVersion >= 3 ? isUuid(item.contextId) && isUuid(item.runId) : item.contextId === null && isCaptureId(item.runId)));
       if (!entry) return undefined;
+      if (checkpoint && (matches.length !== 1 || !validateCheckpointBinding(entry.checkpoint) || performance.now() >= deadline)) return undefined;
       const capture = entry.capture;
       const captureState = capture && hasCapture ? captureStateFor(file) : undefined;
       if (matches.length !== 1 || !captureState?.active() || !capture || !isWorkerGrant(capture.grant) ||
           capture.grant.runId !== entry.runId || capture.grant.project !== project ||
           typeof capture.discoveryStamp !== 'string' || performance.now() >= deadline) {
-        return apiVersion >= 3 ? { ...entry, capture: undefined } : undefined;
+        return apiVersion >= 3 || checkpoint ? { ...entry, capture: undefined } : undefined;
       }
       return { ...entry, captureState };
     } catch (error) {
+      if (checkpoint && error instanceof Error && error.name === 'AgilelynxError') throw error;
       if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') return undefined;
       await delay(25);
     }

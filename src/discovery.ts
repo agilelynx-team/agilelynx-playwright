@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { AgilelynxError, hintFor } from './errors.js';
@@ -51,4 +51,31 @@ export async function readDiscovery(dir: string, signal?: AbortSignal): Promise<
   if (!/^\d+$/.test(portText) || port < 1 || port > 65535) throw notRunning('api_port 无效');
   if (token.length === 0) throw notRunning('api_token 为空');
   return { port, token };
+}
+
+export interface Discovery { port: number; token: string; stamp: string }
+
+async function readDiscoveryWithStamp(dir: string, signal: AbortSignal): Promise<Discovery> {
+  async function stamp(): Promise<string> {
+    const stats = await Promise.all(['api_port', 'api_token'].map((name) => stat(join(dir, name), { bigint: true })));
+    return stats.map((s) => `${s.dev}:${s.ino}:${s.birthtimeNs}:${s.ctimeNs}:${s.mtimeNs}:${s.size}`).join('/');
+  }
+  const before = await stamp();
+  const locator = await readDiscovery(dir, signal);
+  if (before !== await stamp()) throw new Error('App discovery changed');
+  signal.throwIfAborted();
+  return { ...locator, stamp: before };
+}
+
+export async function readPinnedDiscovery(dir: string, signal: AbortSignal): Promise<Discovery> {
+  signal.throwIfAborted();
+  let abort: (() => void) | undefined;
+  try {
+    return await Promise.race([readDiscoveryWithStamp(dir, signal), new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+    })]);
+  } finally {
+    if (abort) signal.removeEventListener('abort', abort);
+  }
 }
