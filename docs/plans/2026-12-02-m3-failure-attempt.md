@@ -38,7 +38,7 @@ API2 集成使用回环假 App、两个测试 Chromium 与合成页面状态。�
 - [x] 在固定 tarball 和真实 API2 宿主上验证失败、成功重试、同源双页、授权与原退出码。正向对照只由夹具错开首个带扩展的 start。
 - [x] 默认双 worker 的 API2 Usage 缺失已用 App 固定修订复验。
 - [x] 用个人 API3 授权隔离宿主验证实际页面采集的诊断对照和五项独立失效边界。
-- [ ] 复验个人 API3 未错开的双 worker Usage。权限、销毁、真实导出、trace 归属及重放按各自门禁验收。
+- [x] 复验固定修订后个人 API3 未错开的双 worker Usage。权限、销毁、真实导出、trace 归属及重放按各自门禁验收。
 
 ### 固定产物和复跑入口
 
@@ -94,3 +94,20 @@ wire v1 schema 和向量沿 §2。原复验命令追加 `--api3` 执行未错开
 - **独立失效。** 撤销项目采集资格后原 CDP 仍实际返回 M152 版本，新 Stage 被拒绝 409。错 context 和未授权精确 origin 各返回 403。用原 claim 完成 stop 后 CDP 关闭，新 Stage 为 409。发现入口缺失、换到确实返回不同 context 的第二真实宿主、原宿主 SIGTERM 三项同样通过。五项各仅有一次真实 start、零包 Stage／Bind 请求与零落库 Stage，原退出码均为 1。第二宿主无启动、无 run、无 Usage，前后两宿主的自有进程和目录均清理。
 
 范围限匿名个人 dev API3。团队、A5 和尚未启用的 trace／screenshot 文件来源另行验收。
+
+### API3 Usage 修复复验
+
+固定 App `a66b296ee286bb8707dbbe3b59abe17a4e2c9b15`，独立 Git 归档以 `cargo build --locked --offline --features test-util,dev-seed --bin agilelynx-headless` 构建。生产方在原签发 250 ms、确认 150 ms 和 Start 截止内重试短暂争用，重试前释放相应锁。原 wire v1 与 API3 宿主向量摘要沿上文。
+
+| App 输入 | SHA-256 |
+| --- | --- |
+| 源码 Git 归档 | `f56b43eb0fea7dc418c958de4b53b0dc4fc79c3773c8ecbc8f943023042077fa` |
+| `agilelynx-headless` | `77cbc7b34b47d667f085b35326b6770b9824a646e9df76b38344e630f7aa289e` |
+| `docs/cross-repo/m3-failure-capture/README.md` | `c2174873a2dde10c387428c2c091dde1c1dba11dc0126cb67142e485f3d9baee` |
+| `docs/cross-repo/m3-failure-capture/api3-usage.vectors.json` | `57cd81c102508127d10438d1534629835c8afa250f81b83a229f99ede7630319` |
+
+原 `fde82e8` tarball、Node 20.19.0、Playwright 1.64.0 和 macOS dev M152 上，按上方 `--api3` 命令用 `ae152e0` 未修改驱动连续三轮通过。只扩充净化诊断后再跑五轮，原页面及 Cookie 断言均保持。八轮各得到四次 Start 200、四份与持久化记录逐一匹配的返回 Usage、七次原身份确认，以及三次 Stage 201 与三次原 signal 的 Bind 200。无授权轮各四次 Start、零采集。各轮保留 Playwright 原退出 1，驱动退出 0，宿主、浏览器、监听和隔离目录清理通过。原 `7ef3049` 的并发 FAIL 保留为历史对照。
+
+五项独立失效与默认 API2 全部复验通过。原 claim 停止后，包侧仅发送原始 start，操作者按字节重放原 POST 返回 409 `team_instance_changed`，响应无旧 CDP。原 attempt GET 为 200 `started`，instance、claim 不变且 Usage 为空。原 CDP 已关闭且查无运行档案。受控的等待中停机、取消和预算耗尽使用生产方专项向量与测试。
+
+按生产方工具链 Node 22.16.0、Playwright 1.64.1 额外独立复跑五轮，全部沿未错开调度通过。十三轮首发的客户端至响应头区间重叠约 390–426 ms。扩充诊断的十轮均逐项确认双页、共享 localStorage、来源缺项、Cookie 值为零及 `unsupportedCookieScope`。生产方先前一次页面和 Cookie 组合断言失败在本轮未复现，现有回执只记录组合失败，原因仍待原现场证据。代码只有成功读到页面后才生成 Cookie 作用域缺项，组合失败无法单独归因于 Cookie。此轮仍限匿名个人 dev 宿主。

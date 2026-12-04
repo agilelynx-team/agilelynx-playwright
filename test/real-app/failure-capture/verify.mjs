@@ -192,7 +192,7 @@ try {
       ...(opts['stagger-starts'] ? { M3_START_GATE: join(output, 'protected-start-in-progress') } : {}),
       ...(opts.api3 ? { NODE_OPTIONS: '--import=' + new URL('./observe-api3.mjs', import.meta.url).href,
         M3_API3_HOSTS: observationHosts(host, replacement) } : {}),
-      ...(opts.boundary ? { M3_CONTROL_RELEASE: release } : {}),
+      ...(opts.boundary ? { M3_CONTROL_RELEASE: release, M3_CONTROL_MODE: opts.boundary } : {}),
       M3_HOST_PID: String(host.child.pid), M3_WITNESS: opts.witness, M3_KERNEL: opts.kernel, M3_OBSERVATIONS: observations,
       M3_TEST_OUTPUT: join(output, 'artifacts'), PLAYWRIGHT_JSON_OUTPUT_FILE: report,
     }, ['ignore', 'pipe', 'pipe'], true);
@@ -275,7 +275,10 @@ try {
         largestBindHeadersMs: bindReplies.length ? Math.max(...bindReplies.map(row => row.responseHeadersMs)) : undefined } : {}),
       startOutcomes: starts.map(({ hasUsage, slot, worker, status }) => ({ hasUsage, slot, worker, status,
         retry: cases.find((item) => item.worker === worker)?.retry })),
-      stageOutcomes: stages.map(({ status, attempt: { workerIndex, parallelIndex, retry } }) => ({ status, workerIndex, parallelIndex, retry })),
+      confirmationCount: confirmations.length,
+      stageOutcomes: stages.map(({ status, attempt: { workerIndex, parallelIndex, retry }, pages, origins, missing, exact,
+        shared, distinct, nativeCookieMissing, cookieValues }) => ({ status, workerIndex, parallelIndex, retry,
+        pageLabels: pages.map(({ label }) => label), origins, missing, exact, shared, distinct, nativeCookieMissing, cookieValues })),
     });
     assert.equal(cases.length, 4, 'unexpected number of attempts in installed tests');
     assert.equal(starts.length, 4, 'unexpected number of actual starts');
@@ -307,6 +310,7 @@ try {
       assert.equal(bindReplies.length, binds);
       assert(stageReplies.every(row => row.status === 201 && row.responseHeadersMs <= 2000));
       assert(bindReplies.every(row => row.status === 200 && row.responseHeadersMs <= 1000));
+      if (granted) assert.equal(confirmations.length, 7, 'three failed attempts must confirm their original scoped keys');
     }
     assert(confirmations.every(({ exact, sameEndpoint }) => exact && sameEndpoint));
     if (!granted) assert.equal(confirmations.length, 0);
@@ -314,7 +318,13 @@ try {
       const mixed = cases.find(({ title }) => title === 'authorized popup and successful retry');
       assert(mixed);
       for (const row of stages) {
-        assert(row.status === 201 && row.exact && row.shared && row.distinct && row.nativeCookieMissing && row.cookieValues === 0);
+        const attemptLabel = `slot ${row.attempt.parallelIndex}, worker ${row.attempt.workerIndex}, retry ${row.attempt.retry}`;
+        assert.equal(row.status, 201, attemptLabel + ': Stage response');
+        assert.equal(row.exact, true, attemptLabel + ': exact origin');
+        assert.equal(row.shared, true, attemptLabel + ': shared localStorage');
+        assert.equal(row.distinct, true, attemptLabel + ': distinct page values');
+        assert.equal(row.nativeCookieMissing, true, attemptLabel + ': missing native Cookie proof');
+        assert.equal(row.cookieValues, 0, attemptLabel + ': Cookie value count');
         assert(starts.some((start) => start.worker === row.attempt.workerIndex && start.slot === row.attempt.parallelIndex && start.hasUsage));
         assert(confirmations.some(({ worker, hasUsage }) => worker === row.attempt.workerIndex && hasUsage));
         const popup = row.attempt.testId === mixed.testId;

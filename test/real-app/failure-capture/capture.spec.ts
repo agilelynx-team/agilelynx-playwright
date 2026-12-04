@@ -76,6 +76,7 @@ globalThis.fetch = async (input, init) => {
       distinct: new Set(values).size === values.length,
       exact: [...snapshot.pages, ...snapshot.origins, ...snapshot.missing].every((item) => !item.origin || item.origin === allowed),
       shared: snapshot.origins.length === 1 && controlled(snapshot.origins[0].localStorage.m3_local),
+      origins: snapshot.origins.length,
       localDigest: snapshot.origins.length === 1 ? fingerprint(snapshot.origins[0].localStorage.m3_local) : null,
       nativeCookieMissing: snapshot.missing.some(({ kind, reason }) => kind === 'cookies' && reason === 'unsupportedCookieScope'),
       cookieValues: snapshot.origins.flatMap(({ cookies }) => cookies).length,
@@ -114,7 +115,8 @@ if (process.env.M3_CONTROL_RELEASE) {
     expect(initialStarts.size).toBe(1);
     const [attemptId, original] = start;
     const { captureId } = JSON.parse(original.request).failureCapture;
-    record({ type: 'control-ready', run: agilelynxSession.runId, profile: agilelynxSession.profileId, attemptId, captureId });
+    record({ type: 'control-ready', run: agilelynxSession.runId, profile: agilelynxSession.profileId, attemptId, captureId,
+      ...(process.env.M3_CONTROL_MODE === 'claim-stopped' ? { originalStart: original.request } : {}) });
     await expect.poll(async () => access(process.env.M3_CONTROL_RELEASE!).then(() => true, () => false),
       { timeout: 20_000 }).toBe(true);
     throw Error('M3 original authority-change sentinel');

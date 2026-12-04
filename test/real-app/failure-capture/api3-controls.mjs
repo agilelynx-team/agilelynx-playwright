@@ -14,7 +14,7 @@ export async function scopedCall(host, method, path, status, body, context = hos
     ...(body ? { 'content-type': 'application/json' } : {}),
   };
   const response = await fetch(host.origin + path, { method, headers, signal: AbortSignal.timeout(6000),
-    body: body && JSON.stringify(body) });
+    body: typeof body === 'string' ? body : body && JSON.stringify(body) });
   assert.equal(response.status, status, method + ' ' + path.split('/').at(-1));
   if (path.includes('failure-capture')) assert.equal(response.headers.get('cache-control'), 'no-store');
   const result = await response.text();
@@ -126,7 +126,23 @@ export async function applyControl({ mode, host, replacement, data, path, ownedO
     }, 'the original claim did not stop');
     await waitFor(() => refused(cdpEndpoint), 'the stopped claim retained CDP');
     assert.equal((await putStage(409, ownedOrigin)).error.code, 'failure_capture_instance_changed');
-    Object.assign(change, { deniedStage: 409, originalClaimStopped: true, browserExited: true });
+    const replayBody = JSON.parse(ready.originalStart);
+    assert.equal(replayBody.attemptId, ready.attemptId);
+    assert.equal(replayBody.failureCapture?.launchId, ready.attemptId);
+    assert.equal(replayBody.failureCapture?.captureId, captureId);
+    const replay = await scoped(host, 'POST', '/profiles/' + ready.profile + '/start', 409, ready.originalStart);
+    assert.equal(replay.error.code, 'team_instance_changed');
+    assert(!JSON.stringify(replay).includes('cdpEndpoint') && !JSON.stringify(replay).includes(cdpEndpoint));
+    const history = await scoped(host, 'GET', query, 200);
+    assert.equal(history.status, 'started');
+    assert.equal(history.result.failureCapture, null);
+    assert.equal(history.result.profileId, ready.profile);
+    assert.equal(history.result.instanceId, instanceId);
+    assert.equal(history.result.claimId, claimId);
+    assert(await refused(cdpEndpoint));
+    assert((await host.scope.profiles()).every(profile => !profile.running));
+    Object.assign(change, { deniedStage: 409, originalClaimStopped: true, browserExited: true, replayPost: 409,
+      replayError: 'team_instance_changed', replayCdp: false, historicalGet: 200, historicalStarted: true, historicalUsage: null });
   } else if (mode === 'host-stopped') {
     await stopHost();
     await waitFor(() => refused(cdpEndpoint), 'the stopped App retained CDP');
