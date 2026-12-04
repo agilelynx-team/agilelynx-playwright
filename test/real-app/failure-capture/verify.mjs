@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { AppClient } from '@agilelynx/playwright';
+import { verifyUsageIdentities } from './usage-evidence.mjs';
 
 const exec = promisify(execFile);
 const config = fileURLToPath(new URL('./playwright.config.ts', import.meta.url));
@@ -75,7 +76,7 @@ async function eventually(check, message) {
 }
 
 const databaseCheck = `
-import json, pathlib, re, sqlite3, sys, zipfile
+import hashlib, json, pathlib, re, sqlite3, sys, zipfile
 database=pathlib.Path(sys.argv[1]); artifacts=pathlib.Path(sys.argv[2])
 pattern=re.compile(rb'm3-[a-z]+-[a-f0-9-]{36}')
 for path in artifacts.rglob('*'):
@@ -91,7 +92,9 @@ for file in (database, database.with_name(database.name+'-wal')):
 con=sqlite3.connect(database.as_uri()+'?mode=ro', uri=True)
 con.row_factory=sqlite3.Row
 runs=[dict(row) for row in con.execute('SELECT id,status FROM runs ORDER BY rowid')]
-usages=[dict(row) for row in con.execute('SELECT u.project,u.worker_index,u.parallel_index,u.profile_id,u.kernel_build,u.chromium_version,u.revoked,c.run_id FROM failure_capture_usages u JOIN failure_captures c ON c.id=u.capture_id')]
+usages=[dict(row) for row in con.execute('SELECT u.id,u.project,u.worker_index,u.parallel_index,u.profile_id,u.kernel_build,u.chromium_version,u.revoked,c.run_id FROM failure_capture_usages u JOIN failure_captures c ON c.id=u.capture_id')]
+for row in usages:
+    row['usageFingerprint']=hashlib.sha256(row.pop('id').encode()).hexdigest()
 stages=[dict(row) for row in con.execute('SELECT s.attempt,length(s.ciphertext) AS encrypted_bytes,s.expires_at-s.issued_at AS retention,b.seq,rs.status AS signal_status,rs.test_id,rs.retry,rs.parallel_index,u.worker_index,u.profile_id,c.run_id FROM failure_capture_stages s JOIN failure_captures c ON c.id=s.capture_id JOIN failure_capture_usages u ON u.id=s.usage_id LEFT JOIN failure_capture_bindings b ON b.stage_id=s.id LEFT JOIN run_signals rs ON rs.run_id=c.run_id AND rs.seq=b.seq')]
 print(json.dumps(dict(runs=runs,usages=usages,stages=stages)))`;
 
@@ -99,6 +102,7 @@ const scratch = await mkdtemp(join(tmpdir(), 'agilelynx-package-m3-'));
 const sites = [site(), site()];
 const servers = sites.map(({ server }) => server);
 let host;
+let appOrigin;
 try {
   const origins = await Promise.all(servers.map(async (server) => {
     server.listen(0, '127.0.0.1');
@@ -115,12 +119,13 @@ try {
   assert.equal(client.apiVersion, 2);
   const port = (await readFile(join(data, 'api_port'), 'utf8')).trim();
   assert(/^[0-9]{1,5}$/.test(port));
-  const appOrigin = `http://127.0.0.1:${port}`;
+  appOrigin = `http://127.0.0.1:${port}`;
   const grant = (await readFile(join(data, 'failure_capture_grant'), 'utf8')).trim();
   const bearer = (await readFile(join(data, 'api_token'), 'utf8')).trim();
   assert(/^[a-f0-9-]{36}$/.test(grant));
   const appProfiles = await client.profiles();
   assert.deepEqual(appProfiles.map(({ name }) => name).sort(), profiles);
+  const profileBySlot = profiles.map(name => appProfiles.find(profile => profile.name === name).id);
   const spec = join(scratch, 'm3.env.json');
   await writeFile(spec, JSON.stringify({ version: 1, name: 'M3 capture', kernelMajor: 152, profiles }), { mode: 0o600 });
 
@@ -157,22 +162,33 @@ try {
     const { stdout } = await exec('python3', ['-B', '-c', databaseCheck, join(data, 'agilelynx.db'), output]);
     const persisted = JSON.parse(stdout);
     const binds = persisted.stages.filter(({ seq }) => Number.isInteger(seq)).length;
+    const first = cases.filter(({ retry }) => retry === 0);
+    const firstStarts = starts.filter(({ worker }) => first.some((item) => item.worker === worker));
+    const firstStartOverlapMs = firstStarts.length === 2 ?
+      Math.min(...firstStarts.map(({ headersAt }) => headersAt)) - Math.max(...firstStarts.map(({ sentAt }) => sentAt)) : undefined;
+    const retries = cases.filter(({ retry }) => retry === 1);
+    const retrySlotChanges = retries.filter(row => first.some(original =>
+      original.testId === row.testId && original.slot !== row.slot)).length;
     note('real-api2-run-observation', { phase, startSchedule: granted && opts['stagger-starts'] ? 'fixture-staggered' : 'normal',
-      starts: starts.length, nullUsage: starts.filter(({ hasUsage }) => !hasUsage).length, stages: stages.length, binds,
+      starts: starts.length, nullUsage: starts.filter(({ hasUsage }) => !hasUsage).length,
+      persistedUsages: persisted.usages.length, stages: stages.length, binds, firstStartOverlapMs, retrySlotChanges,
       startOutcomes: starts.map(({ hasUsage, slot, worker, status }) => ({ hasUsage, slot, worker, status,
         retry: cases.find((item) => item.worker === worker)?.retry })),
       stageOutcomes: stages.map(({ status, attempt: { workerIndex, parallelIndex, retry } }) => ({ status, workerIndex, parallelIndex, retry })),
     });
-    const first = cases.filter(({ retry }) => retry === 0);
     assert.equal(cases.length, 4, 'unexpected number of attempts in installed tests');
     assert.equal(starts.length, 4, 'unexpected number of actual starts');
     assert.equal(new Set(first.map(({ slot }) => slot)).size, 2);
     assert.equal(new Set(first.map(({ profileId }) => profileId)).size, 2);
-    assert(cases.filter(({ retry }) => retry === 1).every((row) => first.some((original) =>
-      original.testId === row.testId && original.slot === row.slot && original.profileId === row.profileId && original.worker !== row.worker)));
+    if (granted && !opts['stagger-starts']) assert(firstStartOverlapMs > 0, 'two initial start requests did not overlap');
+    assert.equal(retries.length, 2);
+    assert(retries.every(row => first.some(original => original.testId === row.testId && original.worker !== row.worker)));
+    assert(cases.every(({ slot, profileId }) => profileBySlot[slot] === profileId), 'each actual slot must use its assigned Profile');
     for (const start of starts) {
+      assert.equal(start.hasExtension, granted);
       assert.equal(start.hasLaunch, granted);
-      if (!granted) assert.equal(start.hasUsage, false);
+      assert.equal(start.status, 200);
+      assert.equal(start.hasUsage, granted, 'each authorized actual start must return its own Usage');
       assert(/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(start.endpoint));
       await eventually(async () => {
         try { await (await fetch(start.endpoint, { signal: AbortSignal.timeout(450) })).body?.cancel(); }
@@ -213,9 +229,13 @@ try {
     assert.equal(persisted.stages.length, stages.length);
     if (granted) {
       const runId = persisted.runs[1].id;
-      assert(persisted.usages.length >= 3 && persisted.usages.length <= starts.length);
-      assert(persisted.usages.every(({ run_id, kernel_build, chromium_version, profile_id }) => run_id === runId && kernel_build === 0 &&
-        chromium_version === '152.0.7977.140' && cases.some(({ profileId }) => profileId === profile_id)));
+      verifyUsageIdentities(starts, confirmations, persisted.usages);
+      const usageSlots = persisted.usages.map(row => [row.worker_index, row.parallel_index, row.profile_id]);
+      const caseSlots = cases.map(row => [row.worker, row.slot, row.profileId]);
+      assert.deepEqual(usageSlots.sort((left, right) => left[0] - right[0]),
+        caseSlots.sort((left, right) => left[0] - right[0]), 'persisted Usage must identify each actual worker and Profile');
+      assert(persisted.usages.every(({ run_id, kernel_build, chromium_version, project }) => run_id === runId && kernel_build === 0 &&
+        chromium_version === '152.0.7977.140' && project === 'capture'));
       assert.equal(new Set(persisted.stages.map(({ seq }) => seq)).size, stages.length);
       for (const stage of persisted.stages) {
         const attempt = JSON.parse(stage.attempt);
@@ -227,24 +247,31 @@ try {
     }
     note(granted ? 'real-api2-authorized' : 'real-api2-no-grant', { starts: starts.length, workers: 2,
       returnedUsages: starts.filter(({ hasUsage }) => hasUsage).length, expectedExit: 1, stages: stages.length,
-      binds, exactConfirmations: confirmations.length, reporterMs: Math.round(timed[0].elapsed),
+      binds, exactConfirmations: confirmations.length, persistedUsageIdentitiesMatched: granted,
+      reporterMs: Math.round(timed[0].elapsed),
       startSchedule: granted && opts['stagger-starts'] ? 'fixture-staggered' : 'normal' });
   }
   note('fixed-executables', { kernel: await digest(opts.kernel), app: await digest(opts['app-bin']) });
 } finally {
-  if (host) {
-    if (host.child.exitCode === null && host.child.signalCode === null) host.child.kill('SIGTERM');
-    const exited = await Promise.race([host.closed, delay(15_000, undefined, { ref: false })]);
-    if (!exited) {
-      host.child.kill('SIGKILL');
-      await host.closed;
-      throw Error('owned App fixture did not stop normally');
+  try {
+    if (host) {
+      if (host.child.exitCode === null && host.child.signalCode === null) host.child.kill('SIGTERM');
+      const exited = await Promise.race([host.closed, delay(15_000, undefined, { ref: false })]);
+      if (!exited) {
+        host.child.kill('SIGKILL');
+        await host.closed;
+        throw Error('owned App fixture did not stop normally');
+      }
+      assert.deepEqual(exited, { code: 0, signal: null });
+      if (appOrigin) await assert.rejects(fetch(appOrigin + '/api/v1/status', { signal: AbortSignal.timeout(2000) }),
+        error => error.cause?.code === 'ECONNREFUSED');
     }
-    assert.deepEqual(exited, { code: 0, signal: null });
+  } finally {
+    await Promise.all(servers.filter((server) => server.listening).map((server) => new Promise((resolve) => {
+      server.closeAllConnections();
+      server.close(resolve);
+    })));
+    await rm(scratch, { recursive: true, force: true });
   }
-  await Promise.all(servers.filter((server) => server.listening).map((server) => new Promise((resolve) => {
-    server.closeAllConnections();
-    server.close(resolve);
-  })));
-  await rm(scratch, { recursive: true, force: true });
+  note('cleanup', { hostExit: host?.child.exitCode, listenerClosed: !!appOrigin, privateDirectoryRemoved: true });
 }

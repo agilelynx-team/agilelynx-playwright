@@ -36,7 +36,8 @@ API2 集成使用回环假 App、两个测试 Chromium 与合成页面状态。�
 - [x] 消费 App `b07d9e9901677626f5438248224ba8fe3b4184a3` 的真实 API2 隔离宿主。生产方补充协议导言与宿主说明，schema 和向量沿 §2。协议 SHA-256 `f59a1ae9322ec0ec0db4d9b6b7b31562166d03c0b497113559951a9725316328`。
 - [x] 在 `src/index.ts` 的两个 teardown 入口接同一失败尝试。采样在实际时槽余量、原 Usage、顶层文档和精确 origin 通过核验后执行。阶段只采 `sessionStorage` 和 `localStorage`，Cookie 以缺项保存。
 - [x] 在固定 tarball 和真实 API2 宿主上验证失败、成功重试、同源双页、授权与原退出码。正向对照只由夹具错开首个带扩展的 start。
-- [ ] 默认双 worker 未错开的 Usage 缺失待 App 定位并固定修订。随后用相同命令复验。个人 API3 随测试专用个人 API3 宿主补验。权限、销毁、真实导出、trace 归属及重放按各自门禁验收。
+- [x] 默认双 worker 的 API2 Usage 缺失已用 App 固定修订复验。
+- [ ] 用提供 M3 授权的个人 API3 隔离宿主联验。权限、销毁、真实导出、trace 归属及重放按各自门禁验收。
 
 ### 固定产物和复跑入口
 
@@ -60,6 +61,16 @@ node test/real-app/failure-capture/verify.mjs --app-bin "$AGILELYNX_TEST_APP" \
 
 无授权控制使用同一固定宿主。两个 worker 槽的 4 次真实 start 未发送采集扩展，Stage 与 Bind 均为 0。错开首发 start 的授权对照得到 4 份原启动 Usage，7 次确认复用原键、正文与端点，3 个失败分别完成 Stage 201 和 Bind。成功重试跳过采集。浏览器通过实际见证器核可执行文件，两个同源标签页的值和共享 localStorage 逐项匹配独立页面摘要，其他 origin 与已关闭页给出缺项。真实 App 保留三个加密 Stage 和原 signal 对应关系，保留期 86400 秒。报告、原生 trace、日志与 SQLite/WAL 均未出现合成采集值。两轮 Playwright 原退出 1，reporter 耗时分别约 3 和 11 ms，宿主和子进程正常清理。对照净化日志 SHA-256 `0a6252140cb6e28015597d35519bc92c6397a85cc92636c91f0c30fbfef9846e`。
 
-**未错开复现 · FAIL。** 同一固定包、App 和夹具默认双 worker 运行。4 次首发 start 均返回 200，其中槽 0、worker 0、retry 0 的 `failureCapture` 为 null。只有槽 1 的 worker 1/retry 0 与 worker 3/retry 1 各产生一个 Stage 201 并绑定原 signal，合计 2 Stage / 2 Bind。该驱动因缺一条失败证据退出 1，包没有为无 Usage 的尝试采样或发起新启动。更早一次缺 Usage 落在槽 0 的成功重试，三个失败仍完成 Stage。App 负责定位，待区分共享运行锁、数据库预算和实际实例权限。净化日志 SHA-256 `53acc891c77ff550133da85d71b20edb905dfb21004b06f285331ef828f6233e`。
+**未错开复现 · FAIL。** 同一固定包、App 和夹具默认双 worker 运行。4 次首发 start 均返回 200，其中槽 0、worker 0、retry 0 的 `failureCapture` 为 null。只有槽 1 的 worker 1/retry 0 与 worker 3/retry 1 各产生一个 Stage 201 并绑定原 signal，合计 2 Stage / 2 Bind。该驱动因缺一条失败证据退出 1，包没有为无 Usage 的尝试采样或发起新启动。更早一次缺 Usage 落在槽 0 的成功重试，三个失败仍完成 Stage。净化日志 SHA-256 `53acc891c77ff550133da85d71b20edb905dfb21004b06f285331ef828f6233e`。
 
 包构建、296 项单测、58 项集成、措辞和差异检查通过。独立复核复现了文档检查在途失效仍读取，以及普通重连后原 Usage 不再独占两处缺口。最终包将权限检查移到读取前，复验原启动证据，并以本地负控核对失效时无读取或 Stage。真实独立安装使用较低端的 peer 版本；现役包公开入口沿用原定义。
+
+### App 修复后的未错开复验
+
+App `af34c12521cd9d9857d679a52bc8378be8ceb055` 将实例表短暂锁争用在原截止内重新核验。生产方资料 `docs/cross-repo/m3-failure-capture/README.md` SHA-256 为 `dcf29d3a8e88402eb44e72ce8fc5d296c780abb8cf059e025be520678a8f6b64`，wire v1 schema 和向量沿 §2。按上方同一命令，使用原 `fde82e8` 独立 tarball、Node 20.19.0、Playwright 1.64.0 和已登记 dev M152。App Git 归档 SHA-256 为 `2b871ca5ee0c1edf78c6bb58948f8a97d42377f55b608ebadf7a70a80683cc90`，独立构建的 `agilelynx-headless` 为 `5f7d2aa99f1b270fb79ec13e2b043058cb848c138c1a8dc5fc3efa37d00f51f2`。
+
+原夹具继续使用两个 worker 和一次重试，未启用错开选项。驱动另核首发 HTTP 客户端区间的重叠、每个实际 start 的返回 Usage 与原 worker 对应的持久化 Usage，以及同键确认的正文、端点和 Usage 保持一致。成功重试也在四份 Usage 中。无授权轮检查请求缺省采集字段。原候选的 FAIL 保留为对照。
+
+三轮驱动均退出 0。每轮两次首发的客户端请求到响应头区间重叠约 426、431、436 ms。每轮四次 start 均为 200，四份返回 Usage 与四份持久化记录一一匹配，七次同键确认保留原 Usage，三个失败各有一份 Stage 201 和原 signal 的 Bind。每轮无授权对照均为 4 次 start、0 Usage、0 Stage、0 Bind。六次 Playwright 均保留原退出码 1，实测 reporter `onEnd` 为 3 至 10 ms。自有浏览器 CDP 与 App 监听均关闭，宿主退出 0，私有目录已移除。
+
+一次中间复验发现 Playwright 将同一用例的重试分给另一个可用槽。驱动随后按每次实际 `parallelIndex` 核对应 Profile，并独立核用例和重试身份。Usage 摘要比对的两项负控，以及 Node、C 见证器和措辞检查通过。个人 API3 M3 仍待 App 提供授权夹具。

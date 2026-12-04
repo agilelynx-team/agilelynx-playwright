@@ -29,17 +29,22 @@ globalThis.fetch = async (input, init) => {
     if (launchId && !prior) initialStarts.set(launchId, { request: init.body });
     if (gate) await takeStartGate(gate, init.signal);
     try {
+      const sentAt = performance.timeOrigin + performance.now();
       const result = await actualFetch(input, init);
+      const headersAt = performance.timeOrigin + performance.now();
       const reply = await result.clone().json();
-      const hasUsage = !!reply.failureCapture?.usageId;
+      const usageFingerprint = fingerprint(reply.failureCapture?.usageId);
+      const hasUsage = usageFingerprint !== null;
       if (prior) {
-        record({ type: 'confirmation', worker: start.failureCapture.workerIndex, status: result.status, hasUsage,
+        record({ type: 'confirmation', worker: start.failureCapture.workerIndex, status: result.status, hasUsage, usageFingerprint,
           exact: prior.request === init.body, sameEndpoint: prior.endpoint === reply.cdpEndpoint });
         return result;
       }
       if (launchId) initialStarts.get(launchId)!.endpoint = reply.cdpEndpoint;
-      record({ type: 'start', pid: process.pid, hasLaunch: !!launchId, hasUsage, endpoint: reply.cdpEndpoint,
-        slot: start.failureCapture?.parallelIndex, worker: start.failureCapture?.workerIndex, status: result.status });
+      record({ type: 'start', pid: process.pid, hasExtension: Object.hasOwn(start, 'failureCapture'), hasLaunch: !!launchId,
+        hasUsage, usageFingerprint, endpoint: reply.cdpEndpoint,
+        slot: start.failureCapture?.parallelIndex, worker: start.failureCapture?.workerIndex, status: result.status,
+        sentAt, headersAt });
       return result;
     } finally { if (gate) await rmdir(gate); }
   }
