@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - 2026-10-31
+## 0.1.0 - 2026-10-31（未发布候选）
 
 首个版本。
 
@@ -12,4 +12,9 @@
 - 命令行 `agilelynx baseline save`（`--no-wait`）与 `agilelynx doctor`，退出码 0 / 1 / 2。
 - 统一的 `AgilelynxError`（`code`、`message`、`hint`）。
 - 处理应用的 `keychain_timeout`（503，等待系统钥匙串授权超时）：`start` 请求超时 75 秒，打印警告并重试一次，再失败则报错并给出提示，从不 fallback。应用侧为 v1 内的增量变更，最低要求仍是 `apiVersion` 2。
+- `/profile-access` 资格诊断与配额/权益错误码（`profile_locked`、`device_ineligible`、`entitlement_unavailable`、`entitlement_changed`），纳入 `agilelynx doctor` 与启动失败处理。
+- Env Spec v2（`schema/env-spec-v2.schema.json`）与 API3 团队工作区作用域客户端（`scoped-client.ts` 及 `local_scope_changed` / `team_*` 错误码），团队配置下禁用 fallback。
+- A5 个人运行存档保护（`checkpoint-run.ts`、`run-binding.ts`），支持运行期保护状态绑定与 `checkpoint_*` 错误透传。
+- M3 失败采集与文件来源登记（`failure-capture.ts`、`failure-attempt.ts`、`live-capture.ts`、`file-source-*.ts`），记录失败尝试并登记最终附件来源。
+- T27 原生 Trace 独立来源登记（`raw-trace-client.ts`、`raw-trace-proof.ts`），按 `raw-trace-source-v1` 在 API2/API3 独立登记原生 Trace 原件并保持原测试退出码。
 - 要求应用 `apiVersion ≥ 2`，Node `>=20.19`，`@playwright/test` `>=1.64.0 <2`。

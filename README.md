@@ -235,6 +235,13 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `keychain_timeout` | 应用读取 Profile 密钥超时（多为授权框没人点）。启动的凭据等待上限为 60 秒，首次失败时包会在预算内警告并重试一次。个人基线读取或保存的凭据超时直接报错，从不 fallback | 应用在等系统钥匙串授权：在系统授权框里点「允许」或「始终允许」 |
 | `unauthorized` | 应用拒绝了本地 API 鉴权 | 应用已重启？重跑测试 |
 | `app_too_old` | 应用的本地 API `apiVersion` 低于 2 | 更新 Agilelynx 应用 |
+| `local_scope_changed` | 本地 API3 请求期间应用的账号或工作区作用域已变化 | 确认 Agilelynx 应用中的账号和工作区后重新运行 |
+| `team_permission_denied` | 当前账号缺少对应项目组操作权限或附件授权 | 在 Agilelynx 应用中检查项目组权限或附件授权 |
+| `team_session_required` | 团队工作区请求缺少有效登录会话 | 在 Agilelynx 应用中重新登录后运行 |
+| `team_disabled` | 应用当前未启用团队工作区能力 | 等待 Agilelynx 应用启用团队工作区能力 |
+| `team_profile_busy` | 团队 Profile 正被其他会话或成员占用 | 在 Agilelynx 应用中查看当前使用状态，待 Profile 释放后重试 |
+| `team_instance_changed` | 团队 Profile 当前运行实例已变更 | 在 Agilelynx 应用中查看当前实例；重新运行前确认旧实例已收尾 |
+| `team_sync_unavailable` | 团队同步状态不可用，无法确认最新状态 | 在 Agilelynx 应用中检查团队同步状态 |
 | `env_spec_invalid` | Env Spec 读不了或不合格；`workers` 超过 `profiles` 个数；没配置 `envSpec` 也没设 `AGILELYNX_ENV` | 检查 Env Spec 文件内容，参考 schema（出错的键会在提示里点名） |
 | `profile_not_found` | 应用里没有 Env Spec 指定名字的 Profile | 在 Agilelynx 应用「档案」页新建或修改 Profile |
 | `profile_kernel_mismatch` | Profile 的浏览器内核大版本与 `kernelMajor` 不一致 | 在 Agilelynx 应用「档案」页新建或修改 Profile |
@@ -253,7 +260,7 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `interrupted` | `baseline save` 等待回车时被 Ctrl+C 中断（仅命令行） | 重新运行 baseline save |
 | `stdin_closed` | `baseline save` 等回车时标准输入已关闭（仅命令行） | 交互终端里运行，或加 `--no-wait` 立即采集 |
 
-应用返回的其他错误码原样透传，`hint` 为「详情见应用日志」。
+应用返回的其他错误码原样透传，`hint` 为「详情见应用日志」。其中个人运行存档保护错误码（`checkpoint_unavailable`、`checkpoint_run_authorization`、`checkpoint_run_profiles`、`checkpoint_run_conflict`、`checkpoint_run_required`、`checkpoint_generation_changed`、`checkpoint_run_cancelled`、`checkpoint_run_dismissed`、`checkpoint_run_desktop_unavailable`）均透传应用消息，默认 `hint` 为「详情见应用日志」。
 
 上述四个档案权益错误在 worker 启动与 `baseline save` 中均直接报错，不自动重试、不改用 Playwright；本地 HTTP 401 仍只表示 Bearer 鉴权失败。
 
