@@ -115,6 +115,8 @@ import { test, expect } from '@agilelynx/playwright';
 
 必填：`version`、`name`（1–64 字）、`kernelMajor`（整数 ≥ 1）、`profiles`（Profile 名数组，不重复）。可选运行层键：`timezoneId`、`locale`、`viewport`、`colorScheme`（`light` / `dark`）、`reducedMotion`（`reduce` / `no-preference`）、`geolocation`（`latitude`、`longitude`、可选 `accuracy`）、`baseUrl`（`http(s)://`）、`permissions`、`offline`、`extraHttpHeaders`。出现其他键会报 `env_spec_invalid`；`userAgent`、`executablePath`、`channel`、`storageState`、`proxy`、`httpCredentials` 会被明确拒绝并说明原因（内核由 `kernelMajor` 决定，存储与代理由应用里的 Profile 决定）。
 
+使用 Agilelynx Profile 时，macOS 由应用在浏览器进程启动时设置 `timezoneId`。Windows 由包通过 CDP 在 `page` fixture 的首次导航前设置，并对新页重放。链接打开的弹窗首段脚本可能先读到宿主时区。应用在两平台均通过 Profile 启动偏好设置 `locale`，作用于 `navigator.language`、`navigator.languages` 和 `Accept-Language`。
+
 团队场景用版本 `2`，填应用给出的 `workspaceId`、`groupId` 和有序的 `profiles: [{ "id": "…" }]`。使用同组 Profile 的小写 UUID，并将 `$schema` 指向同目录分发的 `schema/env-spec-v2.schema.json`，也可使用 `@agilelynx/playwright/env-spec-v2.schema.json` 导出。团队运行需要应用公告 API3 的 `team-workspaces-v1` 能力。API3 下的个人 v1 场景仍按名称选档，固定在连接时获取的个人工作区。
 
 ## workers 与 Profile

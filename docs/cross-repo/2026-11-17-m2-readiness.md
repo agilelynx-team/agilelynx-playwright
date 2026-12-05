@@ -107,3 +107,9 @@ worker fixture 的外层计时由 240 秒调整为 290 秒，为一次 `freshSto
 - **真实 Team scoped 预览**。安装包读取 v2 Env Spec 并构造 start 与页级设置，显式 scoped 客户端使用真实回环路由。握手仍是 API2 且无团队 capability，包的常规协商仍拒绝 v2。相同 Profile 的无覆盖对照、日语、法语、省略共 4 个独立实例与 claim，页面语言和首请求分别匹配 `zh-CN,zh;q=0.9`、`ja-JP,ja;q=0.9`、`fr`、`zh-CN,zh;q=0.9`。逐次确认 `team_state_unsupported` 的停止结果、CDP 关闭和 launchd job 排空。
 
 两套宿主、Worker、合成站点及私有运行目录均清理。复跑用[定向驱动](../../test/real-app/locale/verify.mjs)，将 `test/real-app/locale` 与同级 `macos-launchd-witness.mjs` 放入独立消费者。用 Node 22 运行，传入固定 `--app-bin`、`--server-dir`、`--kernel`、`--witness`、`--node` 和 `--playwright-cli` 绝对路径。包运行时代码和 schema 未变。证据范围限本机 dev 与 Team 预览，完整 A3/J1、Windows、official 继续开放。旧单字段记录的原 `selected_languages` 值未知，实测仅确认 M152 按恢复值重新生成该字段。产品尚未发布，无存量用户。
+
+### 2026-12-05 · T5 Windows 时区
+
+生产方固定 `agilelynx-app` `0e8156c7303c434714072628ae5337a090d9fa9d`。依据 `PLAN.md` T5、`docs/cross-repo/local-api-shape.md` 的 start 请求（SHA-256 `2b676cc74a81b163d94eb4893deb020f4970b3d5cf92828a2b693e5c05ec5adb`）和 `docs/superpowers/plans/2026-12-04-profile-checkpoints.md` 的 Windows 执行回执 W1。Windows 品牌 dev M152 实测触发从进程 `TZ` 到页级 CDP 的翻转。App 集成提交 `b05eba1` 和回执 `495cffd` 保留这项决定。包沿用现有 `runtime` 请求及页级重放，弹窗首段边界见 [Env Spec 用法](../../README.md#env-spec)。
+
+[包侧回归](../../test/e2e/fresh-storage.spec.ts)使用 macOS arm64、Node 22.16.0、Playwright 1.64.1、Chrome for Testing 156.0.8078.4 与合成本地 API。以未设置覆盖的实际浏览器为对照，核对 start 请求、`page` fixture 首段脚本、链接弹窗重放后时区及原清页行为。七项定向集成检查通过。隔离移除 CDP 时区命令时，首段断言失败。单独移除新页事件重放时，弹窗断言失败。Windows App + 品牌 M152 + 安装包的当地联验仍待执行。

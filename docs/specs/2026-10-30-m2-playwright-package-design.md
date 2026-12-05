@@ -84,12 +84,12 @@ import { test, expect } from '@agilelynx/playwright';
 
 ### 3.2 每个 worker [PLAN §4.5，落实]
 
-1. `POST /profiles/{id}/start`，体 `{ headless, runtime: { timezoneId, locale } }`（进程级层，T5）。
+1. `POST /profiles/{id}/start`，体 `{ headless, runtime: { timezoneId, locale } }`。平台语义见 [Env Spec 用法](../../README.md#env-spec)及 `agilelynx-app` 的 `docs/cross-repo/local-api-shape.md`（T5）。
 2. 错误按 `code` 分支（§4）；`cdpReady:false` 防御分支：`stop` 后再 `start` 一次。
 3. `chromium.connectOverCDP(cdpEndpoint)` → 取唯一默认 context（不是恰一个 → 报错，不猜）。
 4. UA 自检含 `Chrome/<kernelMajor>.`，否则断开并报错。
 5. context 级：`offline`、`extraHTTPHeaders`、`grantPermissions`。
-6. 页级：`context.on('page')` 对每个新页重放一次（WeakMap 记忆，防重复）：`setViewportSize`、`emulateMedia`（colorScheme / reducedMotion）、CDP `Emulation.setGeolocationOverride`、`Emulation.setLocaleOverride`、`Emulation.setTimezoneOverride`（兜底）。`page` fixture 在交给测试前 await 一次重放，保证首个导航已生效；`baseUrl` 包装 `goto`。
+6. 页级：`context.on('page')` 对每个新页重放一次（WeakMap 记忆，防重复）：`setViewportSize`、`emulateMedia`（colorScheme / reducedMotion）、CDP `Emulation.setGeolocationOverride`、`Emulation.setLocaleOverride`（Intl）和 `Emulation.setTimezoneOverride`（Windows 时区来源，macOS 保留原重放）。`page` fixture 在交给测试前等待同一次重放，覆盖 fixture 页的首次导航；`baseUrl` 包装 `goto`。链接弹窗的重放由新页事件触发，首段时区边界见 README。
 7. reporter 需要的元信息（`kernelBuild`、`chromiumVersion`、Profile 名）经 `testInfo.attach`（名为 `agilelynx-meta` 的小 JSON）传给 reporter；不含任何秘密。
 8. worker 结束：`browser.close()`（只断开 CDP）→ `POST stop`。进程被杀时应用侧实例保留，下次 `start` 由应用处理（M1a 行为）。
 

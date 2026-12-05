@@ -106,7 +106,7 @@ async function fetchBaseline(load: () => Promise<{ storageState: StorageState }>
   }
 }
 
-/** `start` request body: process-level runtime from the Env Spec. */
+/** App `start` request body with locale and the platform-specific timezone request. */
 export function startBodyFor(spec: ScenarioSpec, headless: boolean): StartBody {
   const runtime: { timezoneId?: string; locale?: string } = {};
   if (spec.timezoneId) runtime.timezoneId = spec.timezoneId;

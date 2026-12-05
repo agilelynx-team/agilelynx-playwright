@@ -56,7 +56,11 @@ test.beforeAll(async () => {
   test.setTimeout(60_000);
   server = createServer((req, res) => {
     res.setHeader('content-type', 'text/html');
-    if (req.url === '/popup') return res.end('<title>p</title><a id="open" href="/popped" target="_blank">open</a>');
+    if (req.url === '/popup') {
+      return res.end(`<title>p</title>
+        <script>document.documentElement.dataset.firstTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone</script>
+        <a id="open" href="/popped" target="_blank">open</a>`);
+    }
     if (req.url === '/popped') {
       return res.end('<title>popped</title><script>localStorage.setItem("popup", "1"); document.cookie = "pc=1"</script>');
     }
@@ -148,10 +152,19 @@ test('other-origin localStorage and popup state cleared', async () => {
   expect(run.code, run.out).toBe(0);
 });
 
-test('pages a test opened are closed without freshStorage too', async () => {
-  const run = await runChild('popups', writeSpec(['qa-b']));
+test('fixture first navigation and popup get the timezone, then pages close without freshStorage', async () => {
+  const probe = await chromium.connectOverCDP(cdpPopups.endpoint);
+  let hostTimezone: string;
+  try {
+    hostTimezone = await probe.contexts()[0]!.pages()[0]!.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } finally {
+    await probe.close();
+  }
+  const timezoneId = hostTimezone === 'Asia/Tokyo' ? 'America/New_York' : 'Asia/Tokyo';
+  const run = await runChild('popups', writeSpec(['qa-b'], { timezoneId }), { FIXTURE_TIMEZONE: timezoneId });
   expect(run.code, run.out).toBe(0);
   expect(run.results.map((r) => r.status)).toEqual(['passed', 'passed']);
+  expect(fake.requests.find((r) => r.path === '/profiles/p-b/start')?.body).toEqual({ headless: true, runtime: { timezoneId } });
   expect(baselineGets()).toHaveLength(0);
 });
 
