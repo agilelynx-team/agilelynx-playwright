@@ -39,7 +39,21 @@ node test/real-app/raw-trace/run.mjs --legacy-install "$legacy" --out "$evidence
 
 独立安装用固定 Playwright 1.64.1 跑 [8 项 reporter 集成](../../test/e2e/raw-trace-reporter.spec.ts)，1.64.0 复跑其中两个个人 API 正例，全通过。真实 Chromium 和 Playwright 原件与合成 HTTP 宿主联验，每次失败的原退出码仍为 1。阻塞探测时普通上报完成；未回复的 PUT 在 650 ms 测试收尾预算到达后取消，普通最终 PATCH 已确认，子进程在存活时见证取消。生产收尾仍以 5 秒为全局上限。
 
-全量 E2E 本机结果为 58 通过、8 失败。八项均为既有用例。P0 基线对照同样未通过两项 M3 teardown 与 show-trace 输出用例。多项目和团队上报定向复跑通过。worker 崩溃后 CDP 重连、两项 freshStorage／页面清理及弹窗页面层结果仍未归因。完整 App 验收需等待 D1a 固定宿主。
+全量 E2E 本机结果为 58 通过、8 失败。八项均为既有用例。P0 基线同样未通过两项 M3 teardown 与 show-trace 输出用例。多项目上报在全量中超时，和团队上报一起定向复跑 2 项通过。该全量结果继续保留。
+
+### P0／P1 兼容性对照
+
+固定基线 `9cf6dc6b5e299453a705dabc3df44ca839b8ad7f` 与候选 `5613661a31f91022aed406e3c31d3342ca0267d6` 分别归档，在同一 macOS arm64、Node 22.16.0、Playwright 1.64.1、Chromium 156.0.8078.4 上交替逐项运行。单 worker 每项独立启动。双 worker 按原顺序连同相邻用例运行两轮，保留各套组的浏览器复用。
+
+| 原测试 | 逐项 P0／P1 | 双 worker P0／P1 | 历史失败边界 |
+| --- | --- | --- | --- |
+| `fixtures.spec.ts` · worker restart after crash reuses same profile | 1/1 · 1/1 | 2/2 · 2/2 | 新 worker 已连上 DevTools WebSocket，`connectOverCDP` 初始化在 30 秒超时，发生在新来源绑定前。 |
+| `fresh-storage.spec.ts` · baseline cookies and localStorage present at test start | 1/1 · 1/1 | 2/2 · 2/2 | 外层等待共享的 fresh 子运行 120 秒超时。原日志未保留子运行卡住的操作。复跑通过持有 cookie、localStorage 与一次基线 GET 的原断言。 |
+| `fresh-storage.spec.ts` · pages a test opened are closed without freshStorage too | 1/1 · 1/1 | 2/2 · 2/2 | 首项弹窗用例及 `page` 收尾各出现 30 秒超时。后继 worker 的 DevTools WebSocket 已连接，CDP 初始化超时。 |
+| `layers.spec.ts` · popup from target=_blank gets the page layer | 1/1 · 1/1 | 2/2 · 1/2 | 两次失败均在弹窗加载和视口断言后，等待 `page.evaluate(matchMedia)` 期间耗尽 30 秒；随后页面关闭。该测试及其运行时依赖的层、CDP 夹具和 Playwright 锁文件在两提交间字节相同。 |
+
+双 worker 分组总计 P0 22/22、P1 21/22。加跑弹窗及其前置用例时，两端各 12/12 通过。另一轮分组两端均为 33/33。底层 CDP 停滞未归因，本次未定位到 P1 代码回归。兼容性验收保留全量差异。
+完整 App 验收见后续联合阶段。
 
 ## D3 · 真实联合验收
 
