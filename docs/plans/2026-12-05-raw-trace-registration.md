@@ -68,6 +68,8 @@ node test/spikes/cdp-stalls/run.mjs --out "$evidence/run" --rounds 2
 
 旧失败没有 CDP 命令记录，不能判定当时求值卡在发命令之前、等待回执期间或回执后的处理。再次失败时，可用 `media-evaluate-start`、同 socket／命令编号的 `send` 和 `receive`、`socket-close.pending` 与 `child-exit` 定位先后。并发弹窗及 CDP 超时继续未归因，原 58/66 和分组中的 P1 弹窗失败保留。诊断汇总 SHA-256 `6f9fd29967d35d7c2924535512444be9ce9447f7e507ba8718c8811939623a27`。
 
+协调独立复核接收 `53e527444863f630749199e032b5353ce3625eb5` 的诊断证据。15 项清单摘要、固定见证源码、180 份见证文件及四份 Playwright JSON 统计吻合。诊断覆盖和断连负控已确认，旧故障未复现且兼容性验收仍开放。
+
 ### D1a · 真实本地来源服务
 
 独立构建 App `64bab69a1ea8a603bd5cf0065a09396aa8dee624` 的 debug `test-util,dev-seed` 宿主。D0 规范与向量摘要同上。源码 Git 归档 SHA-256 `31ff4c262966e6660b94daabb084d6f15a92d07308bb3bef6e000953e36de4c5`。macOS arm64、Rust 1.95.0，使用锁定依赖离线构建，设置 `CARGO_PROFILE_DEV_DEBUG=0`。可执行文件 39476352 字节，SHA-256 `8a35d0dc19ac0e78c1fb9a2e0c93b363055b043c1e867a87fca512e9acaebb25`。消费端为原 P1 tarball，独立安装的 56 个文件逐字匹配。Node 22.16.0、Playwright 1.64.1、SQLite 3.54.0。
