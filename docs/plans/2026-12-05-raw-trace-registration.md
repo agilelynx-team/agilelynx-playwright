@@ -55,6 +55,25 @@ node test/real-app/raw-trace/run.mjs --legacy-install "$legacy" --out "$evidence
 双 worker 分组总计 P0 22/22、P1 21/22。加跑弹窗及其前置用例时，两端各 12/12 通过。另一轮分组两端均为 33/33。底层 CDP 停滞未归因，本次未定位到 P1 代码回归。兼容性验收保留全量差异。
 完整 App 验收见后续联合阶段。
 
+### D1a · 真实本地来源服务
+
+独立构建 App `64bab69a1ea8a603bd5cf0065a09396aa8dee624` 的 debug `test-util,dev-seed` 宿主。D0 规范与向量摘要同上。源码 Git 归档 SHA-256 `31ff4c262966e6660b94daabb084d6f15a92d07308bb3bef6e000953e36de4c5`。macOS arm64、Rust 1.95.0，使用锁定依赖离线构建，设置 `CARGO_PROFILE_DEV_DEBUG=0`。可执行文件 39476352 字节，SHA-256 `8a35d0dc19ac0e78c1fb9a2e0c93b363055b043c1e867a87fca512e9acaebb25`。消费端为原 P1 tarball，独立安装的 56 个文件逐字匹配。Node 22.16.0、Playwright 1.64.1、SQLite 3.54.0。
+
+- 现役安装包直接使用实际发现文件，分别协商个人 API2 和 API3，写入报告和带 `workerIndex` 的原失败信号。真实宿主首次回 201，等值重放回 200。摘要冲突、错 retry／worker／槽位和被替换后恢复的原信号回 409。缺失信号、缺 worker 和另一宿主的 run 回 404，无效 Bearer 回 401，API3 错 context 回 403。
+- 本地转发只在读完 App 的第一份 201 后丢回执。安装包再次发送逐字一致的 PUT，两种 API 均收到真实 200。每库只读核对两条密封记录和对应原 writer／信号，摘要的二进制与十六进制均未在密文中命中。匿名个人 API3 以真实 context 绑定 writer，存储工作区字段为空。
+- 旧 M3 能力独立返回 `failure-file-source-v1`。相同原件摘要在缺 Stage 的旧路由回 404，随后独立来源仍可等值重放。两库的 Stage 和旧文件来源均为零。两个宿主正常退出，两个代理及宿主端口用新 TCP 连接确认拒连，自有夹具数据已删除。
+
+[复跑驱动](../../test/real-app/raw-trace/verify-d1a.mjs) 从安装了固定 tarball 和 Playwright 的独立项目执行。App 构建与发现入口见其固定提交的 `docs/superpowers/plans/2026-12-05-raw-trace.md` D1a。传入固定原件的绝对路径，样本取 P0 1.64.1 普通断言失败 ZIP（21324 字节，摘要见 P0 表）。
+
+```sh
+cp test/real-app/raw-trace/verify-d1a.mjs "$consumer/verify-d1a.mjs"
+node "$consumer/verify-d1a.mjs" --app-bin "$app_binary" \
+  --vectors test/vectors/raw-trace-sources.vectors.json \
+  --sample-zip "$p0_zip" --out "$evidence_json"
+```
+
+净化结果 SHA-256 `1064cf508046bf9bc819b30f20ea7e71e2d2b260b6967f597d9eeea6979e5f26`。该轮通过真实 App 服务验证已安装客户端的登记和重放。原 ZIP 提供版本、长度和摘要，报告及尝试归属由驱动合成。真实 dev 内核、原生最终附件与同次报告的整链、托管及查看／导出继续按 D3 验收。
+
 ## D3 · 真实联合验收
 
 - [ ] 以固定 App、dev 内核和独立 tarball 复用 P0 两个合成 origin。覆盖关闭身份采集、实际 writer、原失败尝试、登记与托管区分、原件删除或更换后的托管独立性和原字节导出。
