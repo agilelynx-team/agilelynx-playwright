@@ -119,3 +119,5 @@ worker fixture 的外层计时由 240 秒调整为 290 秒，为一次 `freshSto
 包运行时固定 `dd085c2fe4b7e84d207dab22a66acb693cdfea9c`。独立审查发现项目级关闭时，文件内 `test.use({ trace })` 产生的原生 ZIP 可能漏登记。回归先证实 ZIP 存在且登记为空，再用当前测试实际生效的 `trace` fixture 修复，核对声明的完整摘要、worker 归属、普通失败状态及原退出码。修复复核无新增 Critical 或 Important。
 
 macOS arm64、Node 22.16.0、Playwright 1.64.1 的构建、354 项单测、67 项全量 E2E 和措辞守卫通过。保留历史 CDP 失败与诊断记录。固定 Git 归档经 `npm ci --offline` 和 `npm pack --offline` 得 87,668 字节的独立 tarball，SHA-256 `51aee40194ce0425c4f5555fefe5d7be9f643fd9d2e7725887174e10168c430c`，安装的 56 个文件逐字匹配。在 Node 20.19.0、Playwright 1.64.0 验证已安装导出、两版 schema、TypeScript 类型、CLI shebang 和用法退出码 2。真实 App 和 M152 的运行见 [D3 固定 D2 包侧复验](../plans/2026-12-05-raw-trace-registration.md#固定-d2-的包侧复验)。
+
+首次远端 Windows CI 在固定存档向量摘要检查失败。用 `core.autocrlf=true` 独立检出复现同一 CRLF 摘要。Git 属性固定已分发 JSON 向量以 LF 检出，恢复生产方原字节，预期摘要与原断言沿用。Windows 检出等效回归的 14 项存档单测通过。

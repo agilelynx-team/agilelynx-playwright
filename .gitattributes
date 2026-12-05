@@ -1,0 +1,2 @@
+# Cross-repository vectors are verified against the producer's exact bytes.
+test/vectors/*.json text eol=lf
