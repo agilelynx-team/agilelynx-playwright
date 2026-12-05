@@ -119,4 +119,12 @@ API2 用 `serve-fixture` 的匿名个人档案及本地开发票，隔离云占�
 
 与 D2 主窗联验时，由 App 负责启动并持有同一个隔离宿主。运行驱动时另传 `--app-data-dir`、`--app-pid`、`--profile` 和 `--account-kind anonymous|personal`，`--app-bin` 指向该宿主的真实可执行文件。驱动在写报告前核对宿主进程、发现监听和协商结果，写完后复核同一宿主仍运行。将其 `evidence.json` 中的 run、seq、对应 ZIP 和摘要交给 App。App 在原报告中完成选取、托管、查看和另存，并负责关闭该宿主。
 
+#### 固定 D2 的包侧复验
+
+固定 App `ca702f3f065de8298ad194b3507326b4f7087346`，归档 SHA-256 `469c8a26a7f5f5810282d2491fa6bff9dfb1b71a47eafb6b373c8a25dd9db700`，隔离 headless 宿主 `2b918d3d20208c1d4c03439b975e6154d8eaf708f6fe92ae7826635351a4381a`，App 精确身份适配器 `de77d4c78424d3baea880f6fefd842ec4f73aa7c1c72c6d112026effc3151625`。安装包为[本批候选](../cross-repo/2026-11-17-m2-readiness.md#2026-12-05--包侧收尾候选)，使用真实品牌 dev M152 build 0。两种握手各录制断言失败、runner 超时和成功对照，两轮均退出 1，四份原件对齐原信号后首次登记 201。成功对照无留存 Trace 或登记，M3 无请求和记录。`super.onEnd` 为 API2 8.72 ms、API3 8.37 ms，六个浏览器与所持监听已关闭。
+
+API2 和 API3 各自的实际包前后精确摘要均为 `e8c1dfbbe573798a3fbe0725aab0935df6ed45449ea9f7526f917c36ca38936e`，659 项清单逐字相同，清单 SHA-256 `bdbdf87c577e3c162354b1f63fc82ad8563260e0bebd7f77cf6fcbdf69739150`。净化 Playwright JSON SHA-256 分别为 `5fe353c62044867895ce69261452e2c0d2aba45667db9abfd5d0eb30df30d1ec`、`5e25f6828ee8002ae43ea20a4fce745e684e07e9a373c3a0f5be1ec9945e6b3f`。原 ZIP、归属、原始报告摘要和复跑日志已交协调保全。
+
+另用调用方持有的 API2 headless 宿主验证交接。包驱动退出后原宿主仍响应，原 run 的两条来源仍可从同一库读回。调用方随后关停并核对监听关闭。发现监听见证核对实际进程、可执行文件和精确回环地址，通配监听负控未通过该核对。App 隔离桌面宿主 `db35dfe59454553a42290d2294d928a77dcfe69c` 的同报告整链单独验收。
+
 D2 托管、主窗查看、原样导出、24 小时与 7 天期限、Windows 和系统凭据留待最终 D3/D4 联验。历史 CDP 故障继续追踪。

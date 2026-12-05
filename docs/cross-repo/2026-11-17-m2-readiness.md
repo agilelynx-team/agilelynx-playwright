@@ -113,3 +113,9 @@ worker fixture 的外层计时由 240 秒调整为 290 秒，为一次 `freshSto
 生产方固定 `agilelynx-app` `0e8156c7303c434714072628ae5337a090d9fa9d`。依据 `PLAN.md` T5、`docs/cross-repo/local-api-shape.md` 的 start 请求（SHA-256 `2b676cc74a81b163d94eb4893deb020f4970b3d5cf92828a2b693e5c05ec5adb`）和 `docs/superpowers/plans/2026-12-04-profile-checkpoints.md` 的 Windows 执行回执 W1。Windows 品牌 dev M152 实测触发从进程 `TZ` 到页级 CDP 的翻转。App 集成提交 `b05eba1` 和回执 `495cffd` 保留这项决定。包沿用现有 `runtime` 请求及页级重放，弹窗首段边界见 [Env Spec 用法](../../README.md#env-spec)。
 
 [包侧回归](../../test/e2e/fresh-storage.spec.ts)使用 macOS arm64、Node 22.16.0、Playwright 1.64.1、Chrome for Testing 156.0.8078.4 与合成本地 API。以未设置覆盖的实际浏览器为对照，核对 start 请求、`page` fixture 首段脚本、链接弹窗重放后时区及原清页行为。七项定向集成检查通过。隔离移除 CDP 时区命令时，首段断言失败。单独移除新页事件重放时，弹窗断言失败。Windows App + 品牌 M152 + 安装包的当地联验仍待执行。
+
+## 2026-12-05 · 包侧收尾候选
+
+包运行时固定 `dd085c2fe4b7e84d207dab22a66acb693cdfea9c`。独立审查发现项目级关闭时，文件内 `test.use({ trace })` 产生的原生 ZIP 可能漏登记。回归先证实 ZIP 存在且登记为空，再用当前测试实际生效的 `trace` fixture 修复，核对声明的完整摘要、worker 归属、普通失败状态及原退出码。修复复核无新增 Critical 或 Important。
+
+macOS arm64、Node 22.16.0、Playwright 1.64.1 的构建、354 项单测、67 项全量 E2E 和措辞守卫通过。保留历史 CDP 失败与诊断记录。固定 Git 归档经 `npm ci --offline` 和 `npm pack --offline` 得 87,668 字节的独立 tarball，SHA-256 `51aee40194ce0425c4f5555fefe5d7be9f643fd9d2e7725887174e10168c430c`，安装的 56 个文件逐字匹配。在 Node 20.19.0、Playwright 1.64.0 验证已安装导出、两版 schema、TypeScript 类型、CLI shebang 和用法退出码 2。真实 App 和 M152 的运行见 [D3 固定 D2 包侧复验](../plans/2026-12-05-raw-trace-registration.md#固定-d2-的包侧复验)。

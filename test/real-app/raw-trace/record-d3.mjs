@@ -103,9 +103,11 @@ async function witnessExternal(port) {
   const { stdout: identity } = await exec(options.witness, ['--host', String(externalPid), options['app-bin']], { env, timeout: 3000 });
   assert.match(identity.trim(), /^\d+\.\d{6}$/);
   if (port) {
-    const { stdout: listener } = await exec('lsof', ['-nP', '-a', '-p', String(externalPid), `-iTCP:${port}`, '-sTCP:LISTEN', '-Fp'],
+    const { stdout: listener } = await exec('lsof', ['-nP', '-a', '-p', String(externalPid), `-i4TCP@127.0.0.1:${port}`, '-sTCP:LISTEN', '-Fpn'],
       { env, timeout: 3000 });
-    assert.equal(listener.trim(), `p${externalPid}`, 'supplied App PID did not own the discovery listener');
+    const fields = listener.trim().split('\n');
+    assert.deepEqual(fields.filter(field => field.startsWith('p')), [`p${externalPid}`]);
+    assert(fields.includes(`n127.0.0.1:${port}`), 'supplied App PID did not own the exact discovery listener');
   }
   return identity.trim();
 }
