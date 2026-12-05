@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+const realApp = process.env.RAW_TRACE_REAL_APP === '1';
+const { expect, test } = realApp ? await import('@agilelynx/playwright') : await import('@playwright/test');
 
 async function prepareOrder(page) {
   await test.step('Open the order', async () => {
@@ -16,9 +17,14 @@ async function prepareOrder(page) {
   });
 }
 
-test.beforeEach(async ({ browser }, info) => {
-  info.annotations.push({ type: 'chromium', description: browser.version() });
-});
+if (realApp) {
+  const { witnessBrowser } = await import('./witness-d3.mjs');
+  test.beforeEach(witnessBrowser);
+} else {
+  test.beforeEach(async ({ browser }, info) => {
+    info.annotations.push({ type: 'chromium', description: browser.version() });
+  });
+}
 
 test('ordinary assertion failure', async ({ page }) => {
   await prepareOrder(page);

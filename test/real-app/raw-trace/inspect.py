@@ -10,7 +10,7 @@ import sys
 import zipfile
 
 
-def inspect_fixture(archive, fixture_dir, producer, status, origin, asset_origin, authorization):
+def inspect_fixture(archive, fixture_dir, producer, status, origin, asset_origin, authorization, real_app=False):
     if not __debug__:
         raise RuntimeError("run the fixture inspector with assertions enabled")
     shared = Path(__file__).resolve().parents[2] / "spikes/native-trace-paths/inspect.py"
@@ -19,7 +19,11 @@ def inspect_fixture(archive, fixture_dir, producer, status, origin, asset_origin
     assert inspected["actions"]["browser"]["click"] == 2, "expected two real clicks"
     assert inspected["snapshots"]["frame-snapshot"] > 0, "expected DOM snapshots"
     paths = inspected["paths"]
-    for field in ("runner.before.stack[].file", "runner.after.error.stack", "runner.error.stack[].file", "stacks.files[]"):
+    fields = ["runner.before.stack[].file", "runner.error.stack[].file", "stacks.files[]"]
+    # A runner deadline can report the stack on the final error without an action error stack.
+    if not (real_app and status == "timedOut"):
+        fields.append("runner.after.error.stack")
+    for field in fields:
         assert paths.get(field, {}).get("absolute", 0) > 0, f"expected path in {field}"
 
     expected_responses = {
@@ -71,4 +75,5 @@ def inspect_fixture(archive, fixture_dir, producer, status, origin, asset_origin
 
 
 if __name__ == "__main__":
-    print(json.dumps(inspect_fixture(Path(sys.argv[1]), *sys.argv[2:], os.environ["RAW_TRACE_FIXTURE_AUTHORIZATION"])))
+    print(json.dumps(inspect_fixture(Path(sys.argv[1]), *sys.argv[2:], os.environ["RAW_TRACE_FIXTURE_AUTHORIZATION"],
+                                    real_app=os.environ.get("RAW_TRACE_REAL_APP") == "1")))
