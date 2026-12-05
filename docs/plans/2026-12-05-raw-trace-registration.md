@@ -98,11 +98,13 @@ node "$consumer/verify-d1a.mjs" --app-bin "$app_binary" \
 
 ### 真实录制、报告与首次登记
 
-macOS arm64，Node 22.16.0，Playwright 1.64.1，固定包 `5613661a31f91022aed406e3c31d3342ca0267d6` 的独立 tarball SHA-256 `fa7c965650c1b8e7f1934fa22ff206b4cf981e4a0f20a8bdbe89ac04d7fbbd13`。消费者的 56 个包文件与 tarball 逐字相同。固定 `agilelynx-app` `495cffdeefbeff732b5e19286e7f2847cb7b5649`，Git 归档 SHA-256 `fad93069a8343e19fea8c85aa22bfe548f578d5c5413f2599a4ebd702e3862b4`，隔离构建的宿主 SHA-256 `d4624059e59bdbd73cf494c3d6501e1b1492306787f07e9e38a732a52c7cb8a3`。沿用 [P1 的 App 契约来源](#p1--消费-app-冻结规范) `raw-trace-source-v1`。开发浏览器为 Agilelynx M152 build 0（`152.0.7977.140`、dev issuer generation 0），可执行 SHA-256 `20382e34dd1c3dd40235e803c0543c61360172b68d5eb117836e11e3424ed7d8`。六次启动由 CDP 和进程见证核对同一固定内核及各自 App 归属。
+macOS arm64，Node 22.16.0，Playwright 1.64.1，固定包 `5613661a31f91022aed406e3c31d3342ca0267d6` 的独立 tarball SHA-256 `fa7c965650c1b8e7f1934fa22ff206b4cf981e4a0f20a8bdbe89ac04d7fbbd13`。消费者的 56 个包文件与 tarball 逐字相同。固定 `agilelynx-app` `495cffdeefbeff732b5e19286e7f2847cb7b5649`，Git 归档 SHA-256 `fad93069a8343e19fea8c85aa22bfe548f578d5c5413f2599a4ebd702e3862b4`，隔离构建的宿主 SHA-256 `d4624059e59bdbd73cf494c3d6501e1b1492306787f07e9e38a732a52c7cb8a3`。沿用 [P1 的 App 契约来源](#p1--消费-app-冻结规范) `raw-trace-source-v1`。开发浏览器为 Agilelynx M152 build 0（`152.0.7977.140`、dev issuer generation 0）。六次启动由 CDP 和进程见证核对各自 App 归属和 81,872 字节的 macOS 入口，入口 SHA-256 `20382e34dd1c3dd40235e803c0543c61360172b68d5eb117836e11e3424ed7d8`。该轮的摘要范围限于入口可执行文件。macOS 含 framework 的整包身份见 `agilelynx-app` 的 `docs/cross-repo/profile-checkpoints.md`「A1 受管停机与精确构建复跑」。整包运行前后摘要及独立净化 Playwright JSON 自 D2 固定后的新运行留证。
 
 API2 用 `serve-fixture` 的匿名个人档案及本地开发票，隔离云占位只返回 503。API3 用 `serve-checkpoint-fixture` 提供的个人档案、合成账号和内置回环 dev issuer。两者使用隔离 MemoryStore、实际 App 本地 REST 和正常握手。使用相同的两个合成站点与原生 `retain-on-failure`，每份报告保留普通断言失败、runner 超时及成功对照三条信号。M3 grant 缺席，未观察到 M3 请求、启动采集或数据库记录。
 
 两个 Playwright 进程均以 1 退出。安装包 reporter 的四次来源登记均在对应信号 HTTP 204 之后取得首次 201。证据逐项对齐独立 Playwright JSON 的 test ID、project、retry、worker、`parallelIndex`、状态，普通报告的路径与已封存来源的 run/seq，以及原生最终 ZIP 完整字节。两个成功对照均无保留 ZIP 或登记。正常 `super.onEnd` 实测 API2 8.55 ms、API3 9.70 ms，均在 5 秒内。宿主均以 0 退出，六个已见证的浏览器和 CDP 监听关闭，本轮 App/站点监听与临时数据已清理。
+
+协调独立复跑 API2/API3 后接收此前半链。独立运行均退出 1，确认四份原件、信号 204 后登记 201、M3 零记录、浏览器与监听清理，`super.onEnd` 分别为 8.36 ms 和 14.65 ms。25 项输入、17 项证据、56 个安装文件和固定 Git 归档吻合。
 
 | 握手 | 尝试 | 字节 | 原件 SHA-256 |
 | --- | --- | ---: | --- |
@@ -111,6 +113,8 @@ API2 用 `serve-fixture` 的匿名个人档案及本地开发票，隔离云占�
 | API3 | 断言失败 | 57166 | `a7532a8e2130e07e800e10d7c43ad97d49212573de092ef37c295c774dbb8795` |
 | API3 | runner 超时 | 56941 | `32f7a737c519999c207826018e94d4667a6be9eb251ab7a3bd7a93fca6e632b1` |
 
-复跑时从固定 App 归档用 `cargo build --offline --locked --manifest-path src-tauri/Cargo.toml --features test-util,dev-seed --config profile.dev.package.sha2.opt-level=3 --bin agilelynx-headless` 构建，使用独立 `CARGO_TARGET_DIR`、`CARGO_PROFILE_DEV_DEBUG=0`、`CARGO_INCREMENTAL=0`。从本仓编译 [macOS 进程见证器](../../test/real-app/macos-process-witness.c)。把 `test/real-app/raw-trace`、`test/real-app/timed-reporter.ts`、`test/spikes/native-trace-paths/inspect.py` 原路径复制到独立消费者，安装固定 tarball 和 Playwright 后执行 [record-d3.mjs](../../test/real-app/raw-trace/record-d3.mjs)。为 `--api 2`、`--api 3` 分别传 `--app-bin`、`--kernel`、`--witness` 与新的 `--out` 目录。运行依赖已配置的开发签名来源，证据目录保留同次原件、净化 HTTP 记录、归属、计时及清理结果。
+最终复跑从固定 D2 App Git 归档构建宿主。将包仓[隔离适配器](../../test/real-app/raw-trace/kernel-identity-d3.rs)复制到解包目录的 `src-tauri/src/bin/trace-d3-kernel-identity.rs`，复用 App 的 `KernelDist::identify_exact`。在该目录执行 `cargo build --offline --locked --manifest-path src-tauri/Cargo.toml --features test-util,dev-seed --config profile.dev.package.sha2.opt-level=3 --bin agilelynx-headless --bin trace-d3-kernel-identity`，使用独立 `CARGO_TARGET_DIR`、`CARGO_PROFILE_DEV_DEBUG=0`、`CARGO_INCREMENTAL=0`。从本仓编译 [macOS 进程见证器](../../test/real-app/macos-process-witness.c)。把 `test/real-app/raw-trace`、`test/real-app/timed-reporter.ts`、`test/spikes/native-trace-paths/inspect.py` 原路径复制到独立消费者，安装固定 tarball 和 Playwright 后执行 [record-d3.mjs](../../test/real-app/raw-trace/record-d3.mjs)。为 `--api 2`、`--api 3` 分别传 `--app-bin`、`--kernel`、`--kernel-identity`、`--witness` 与新的 `--out` 目录。运行依赖已配置的开发签名来源，按同一实际启动入口在宿主启动前和浏览器退出后留存 App 精确构建身份、全包内容清单与 SHA-256，并比较两次结果。额外保留同次 runner 的净化 `playwright.json` 及其 SHA-256，其中 Trace 路径指向交付原件。原始报告摘要也在证据中，含路径和输出正文的原始报告随隔离数据清理。
+
+适配器已从 `495cffd` 的隔离归档构建。一次独立整包检查生成 659 项清单，App 精确构建摘要与 A1 记录一致。该检查发生在前半链之后，运行前后证据将在 D2 固定后的新运行采集。定向负控覆盖入口字节不变时的 framework 内容变化、越界链接及 Playwright JSON 中的敏感字段。
 
 D2 托管、主窗查看、原样导出、24 小时与 7 天期限、Windows 和系统凭据留待最终 D3/D4 联验。历史 CDP 故障继续追踪。

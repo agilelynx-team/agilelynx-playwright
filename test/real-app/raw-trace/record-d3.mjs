@@ -1,7 +1,6 @@
 // Execute from an independent installation of the package and @playwright/test.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { constants } from 'node:fs';
 import { access, chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -14,13 +13,18 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { AppClient } from '@agilelynx/playwright';
+import { attempts, chromium, project, redactPlaywrightReport, sha256 as originalSha, snapshotKernel,
+  verifyKernelSnapshots, writeEvidence } from './d3-evidence.mjs';
 import { createFixtureSite, syntheticAuthorization } from './site.mjs';
 
 const options = parseArgs({ options: Object.fromEntries(
-  ['app-bin', 'kernel', 'witness', 'api', 'out'].map(name => [name, { type: 'string' }]),
+  ['app-bin', 'kernel', 'kernel-identity', 'witness', 'api', 'out'].map(name => [name, { type: 'string' }]),
 ) }).values;
 assert(process.platform === 'darwin' && ['2', '3'].includes(options.api) && options.out, 'Use macOS and --api 2|3 --out DIR');
-for (const name of ['app-bin', 'kernel', 'witness']) options[name] = await realpath(options[name]);
+for (const name of ['app-bin', 'kernel', 'kernel-identity', 'witness']) {
+  assert(options[name], `provide --${name}`);
+  options[name] = await realpath(options[name]);
+}
 const api = Number(options.api);
 const local = name => fileURLToPath(new URL(name, import.meta.url));
 const require = createRequire(import.meta.url);
@@ -32,7 +36,6 @@ const packageVersion = JSON.parse(await readFile(new URL('../package.json', impo
 const output = resolve(options.out);
 await mkdir(output, { mode: 0o700 });
 const scratch = await mkdtemp(join(await realpath(tmpdir()), 'agilelynx-trace-d3-'));
-const originalSha = bytes => createHash('sha256').update(bytes).digest('hex');
 const exec = promisify(execFile);
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => ['HOME', 'PATH', 'TMPDIR', 'LANG'].includes(key)));
 const stop = new AbortController();
@@ -43,8 +46,6 @@ const unavailableCloud = createServer((_request, response) => response.writeHead
 let host, runner, appPort, cloudPort, sitePorts = [];
 const browserPids = new Set();
 const wirePath = join(output, 'wire.jsonl');
-const chromium = '152.0.7977.140';
-const project = 'd3-native';
 
 function launch(binary, args, childEnv, detached = false) {
   const child = spawn(binary, args, { env: childEnv, stdio: 'ignore', cwd: local('.'), detached });
@@ -93,9 +94,6 @@ function allTests(suite) {
     ...(suite.suites ?? []).flatMap(allTests)];
 }
 
-const attempts = new Map([
-  ['ordinary assertion failure', 'failed'], ['ordinary runner timeout', 'timedOut'], ['ordinary passed comparison', 'passed'],
-]);
 const dimensions = ({ testId, project, retry, parallelIndex, workerIndex, status, expectedStatus }) =>
   ({ testId, project, retry, parallelIndex, workerIndex, status, expectedStatus });
 function one(rows, event) {
@@ -199,7 +197,10 @@ try {
   await chmod(app, 0o700);
   const appSha256 = originalSha(await readFile(app));
   assert.equal(appSha256, originalSha(await readFile(options['app-bin'])));
-  const kernelSha256 = originalSha(await readFile(options.kernel));
+  const identityTool = options['kernel-identity'];
+  const identityToolSha256 = originalSha(await readFile(identityTool));
+  const kernelSnapshot = { kernel: options.kernel, identityTool, env, scratch, output };
+  const before = await snapshotKernel({ ...kernelSnapshot, phase: 'before' });
   const root = join(scratch, 'host');
   await mkdir(root, { mode: 0o700 });
   let args = ['serve-checkpoint-fixture', '--root', root, '--kernel', options.kernel];
@@ -243,7 +244,8 @@ try {
   }, true);
   const exit = await Promise.race([runner.exit, delay(65_000, null, { signal: stop.signal, ref: false })]);
   assert.deepEqual(exit, { code: 1, signal: null }, 'real native runner did not preserve failure exit 1');
-  const report = JSON.parse(await readFile(reportFile, 'utf8'));
+  const nativeReport = await readFile(reportFile);
+  const report = JSON.parse(nativeReport);
   const results = report.suites.flatMap(allTests);
   assert.equal(results.length, 3);
   assert.deepEqual(results.map(test => test.title).sort(), [...attempts.keys()].sort());
@@ -283,8 +285,13 @@ try {
   assert(Number.isFinite(reporterEndMs) && reporterEndMs >= 0 && reporterEndMs <= 5000);
   const stored = await observeReport(results, rows, join(data, 'agilelynx.db'), profile, scope, origins);
   assert(starts.every(row => row.run === (scope ? stored.run : undefined)));
-  assert.equal(originalSha(await readFile(options.kernel)), kernelSha256);
-  evidence = { api, exit: exit.code, appSha256, kernelSha256, playwrightVersion: version, packageVersion, chromium,
+  const after = await snapshotKernel({ ...kernelSnapshot, phase: 'after' });
+  verifyKernelSnapshots(before, after);
+  assert.equal(originalSha(await readFile(identityTool)), identityToolSha256);
+  const playwrightReport = await writeEvidence(output, 'playwright.json', redactPlaywrightReport(report));
+  evidence = { api, exit: exit.code, appSha256, kernelSha256: before.executable.sha256,
+    kernelBundle: { identityToolSha256, identity: before.identity, entries: before.entries, before: before.file, after: after.file },
+    playwrightReport: { ...playwrightReport, nativeSha256: originalSha(nativeReport) }, playwrightVersion: version, packageVersion, chromium,
     reporterEndMs, started: starts.length, stopped: stops.length, ownedBrowsersGone: browserPids.size,
     cdpListenersClosed: cdpPorts.size, requests: site.requests, ...stored };
 } catch (error) {
