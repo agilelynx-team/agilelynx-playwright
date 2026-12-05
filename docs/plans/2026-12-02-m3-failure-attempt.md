@@ -145,4 +145,4 @@ wire v1 schema 和向量沿 §2。原复验命令追加 `--api3` 执行未错开
 
 协调已接收 App `285648057456685eebae8d3a1c39a8494beba51d` 的 macOS 主窗 Trace 选择与预览接线子项。独立复核通过 82 项 Rust、369 项前端和 11 项契约检查，以及真实 WKWebView、主窗 IPC 与程序注入文件面板结果的联验。该联验覆盖原字节的查看与导出。生产方依据为同提交的 `docs/cross-repo/failure-bundle-archive.md` M3.3 与 `docs/cross-repo/m3-failure-capture/file-sources.md`。
 
-App `95a8327` 的有限正例保留。真实报告页和系统文件面板操作由 App 继续验收，常规 Trace 内容准入由 App 提出待决方案。普通断言、真实服务器响应、多动作和 dev 内核请求头仍待实证。若有上游录制前路径控制，包需固定生产方版本并交同组原件。M3.4 带身份打开现场和 §4 的 API3 采样异常仍开放。
+App `95a8327` 的有限正例保留。后续独立原件查看与导出沿 [原生 Trace 独立来源登记方案](2026-12-05-raw-trace-registration.md)。本计划的 M3 失败包、M3.4 带身份打开现场和 §4 的 API3 采样异常沿原门禁。

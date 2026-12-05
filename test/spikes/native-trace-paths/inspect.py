@@ -9,7 +9,7 @@ import sys
 import zipfile
 
 
-def inspect(archive, repo):
+def inspect(archive, repo, expected_version="1.64.1"):
     absolute = re.compile(r"(?<![a-zA-Z0-9/])(?:file://)?/(?:Volumes|Users|private/var|var/folders|home|tmp|opt|mnt|workspaces)/[^\s<>]+")
     fixture = "ordinary-case.spec.mjs"
     safe_types = {
@@ -104,7 +104,7 @@ def inspect(archive, repo):
                         actions[stream][method] += 1
                 if kind in {"frame-snapshot", "resource-snapshot", "screencast-frame"}:
                     snapshots[kind] += 1
-    assert versions == {"1.64.1"} and start_options == {10}, "unexpected original producer or format"
+    assert versions == {expected_version} and start_options == {10}, "unexpected original producer or format"
     assert archive.read_bytes() == archive_bytes, "read-only inspection changed the trace"
     return {
         "bytes": len(archive_bytes),
