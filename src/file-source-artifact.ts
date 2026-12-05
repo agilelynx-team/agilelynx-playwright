@@ -114,11 +114,12 @@ async function agreesWithTraceProducer(bytes: Buffer, producer: string, signal: 
 }
 
 export async function digestFailureFile(path: string, pin: FailureFilePin, kind: FileSourceKind, deadline: number,
-  producer?: string, testTrace?: TestTraceHeader): Promise<FileSourceDigest | undefined> {
+  producer?: string, testTrace?: TestTraceHeader, cancel?: AbortSignal): Promise<FileSourceDigest | undefined> {
   const remaining = Math.floor(deadline - performance.now());
-  if (!Number.isFinite(remaining) || remaining <= 0 || !isAbsolute(path)) return undefined;
+  if (!Number.isFinite(remaining) || remaining <= 0 || !isAbsolute(path) || cancel?.aborted) return undefined;
   if (kind === 'trace' && (!producer || producer !== fileSourcePeer()?.version)) return undefined;
-  const signal = AbortSignal.timeout(remaining);
+  const timer = AbortSignal.timeout(remaining);
+  const signal = cancel ? AbortSignal.any([timer, cancel]) : timer;
   try {
     if (!await matchesPath(path, pin) || signal.aborted) return undefined;
     const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));

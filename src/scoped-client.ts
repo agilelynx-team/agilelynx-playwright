@@ -6,6 +6,7 @@ import { AgilelynxError, errorFromBody, hintFor } from './errors.js';
 import { CaptureLaunchNotSent, type CaptureLaunch, type FailureCaptureClient } from './failure-capture.js';
 import { CHECKPOINT_VERSION, checkpointError, type CheckpointTransport } from './checkpoint-run.js';
 import { parseProfileAccess } from './profile-access.js';
+import type { RawTraceSignalBatch } from './raw-trace-client.js';
 
 export interface AccountContext {
   accountContextId: string;
@@ -52,7 +53,7 @@ export interface TeamSignal extends Omit<Signal, 'attachments'> {
   attachments?: AttachmentDeclaration[] | null;
 }
 
-type Request = <T>(method: string, path: string, body?: unknown, timeoutMs?: number) => Promise<T>;
+type Request = <T>(method: string, path: string, body?: unknown, timeoutMs?: number, rawTrace?: RawTraceSignalBatch) => Promise<T>;
 type StopReply = { stopped: boolean; operationId: string | null; syncState: string };
 type Attempt = { status: 'pending' | 'cancelled' | 'started' | 'failed'; result: unknown; error: unknown; operationId: string | null };
 type Operation = { status: 'pending' | 'failed' | 'succeeded'; stopped: boolean; error: unknown };
@@ -275,8 +276,8 @@ export class ScopedClient {
   }
 
   async patchRun(id: string, body: RunPatch): Promise<void> { await this.request('PATCH', this.#run(id), body); }
-  async postSignals(id: string, signals: (Signal | TeamSignal)[]): Promise<void> {
-    await this.request('POST', `${this.#run(id)}/signals`, { signals });
+  async postSignals(id: string, signals: (Signal | TeamSignal)[], rawTrace?: RawTraceSignalBatch): Promise<void> {
+    await this.request('POST', `${this.#run(id)}/signals`, { signals }, undefined, this.groupId === undefined ? rawTrace : undefined);
   }
   async registerAttachment(id: string, body: AttachmentRegistration): Promise<void> {
     await this.request('POST', `${this.#run(id)}/attachments/register`, body);

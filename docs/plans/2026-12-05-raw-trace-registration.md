@@ -32,9 +32,14 @@ node test/real-app/raw-trace/run.mjs --legacy-install "$legacy" --out "$evidence
 
 ## P1 · 消费 App 冻结规范
 
-- [ ] 取得 App 的唯一规范、向量及各自 SHA。仅实现正式声明的能力及现役个人作用域，维持旧 App 与 `file-source-v1`。先以向量覆盖探测缺失或未知、无身份采集、writer 或归属不符、冲突、同键确认和绝对预算。
-- [ ] 在 `src/reporter.ts` 和相关客户端模块接对应 signal 及最终原生 TestResult 来源。验证标签相同的自定义附件、临时或更换文件、缺关联或错序结果、成功重试冒充首个失败的附件。用相同原 run 但不同 worker/retry 和原件进行负控，确认既不跨归属登记，也不借新启动补造旧来源。
-- [ ] 验证 50 条／2 秒冲刷、≤5 秒收尾和原退出码，运行构建、受影响单测与集成、文案和独立 tarball 安装校验。
+- [x] 消费 App `207dd4c2d9550c3901fb2c1b7917b5a91567b7eb` 的唯一规范 `docs/cross-repo/raw-trace-sources.md`，版本 `raw-trace-source-v1`，SHA-256 `e5011b324858fa8a115c7fc19e0dd6f6cd3d1cb3002ff19444c6bbfe2604c1f4`。[原样分发的消费向量](../../test/vectors/raw-trace-sources.vectors.json) SHA-256 `66458269b43a653d93a24fe49d9bd54c2b8ed1c3a97e7af0dc97ffed2fe01bc3`。
+- [x] 在个人 API2 和 scoped API3 原 writer 上异步探测。精确协商且收到原生最终产物证明时，才在对应 signal 附加 `workerIndex`。原生 finalizer 在 ZIP 结束后向同一 Playwright TestResult 附加签封证明，签封绑定原尝试、产物标识与实际版本。证明在 reporter 内存核验，原件路径和签封资料不进入独立登记请求。已审计的生产版本为 1.64.0 与 1.64.1。
+- [x] 只有原信号确认后读取原件并独立登记。变更发现文件和普通请求重新发现使原 writer 失效；候选信号的原定位检查有短截止，超过即按普通形状发送。覆盖伪造、双候选、成功重试、原信号拒绝、冲突、同键确认、上下文撤销及迟到正文。
+- [x] 构建、354 项单测、文案与导出检查通过。独立 tarball `agilelynx-playwright-0.1.0.tgz` 为 87457 字节，SHA-256 `fa7c965650c1b8e7f1934fa22ff206b4cf981e4a0f20a8bdbe89ac04d7fbbd13`。两次独立安装均逐字匹配 56 个文件，入口、reporter、CLI 和两个分发 schema 可用。安装清单 SHA-256 `195fef8af6e32964a4c4e8f3605a94964b46dd94f32057e51beb1da996ec8af2`。
+
+独立安装用固定 Playwright 1.64.1 跑 [8 项 reporter 集成](../../test/e2e/raw-trace-reporter.spec.ts)，1.64.0 复跑其中两个个人 API 正例，全通过。真实 Chromium 和 Playwright 原件与合成 HTTP 宿主联验，每次失败的原退出码仍为 1。阻塞探测时普通上报完成；未回复的 PUT 在 650 ms 测试收尾预算到达后取消，普通最终 PATCH 已确认，子进程在存活时见证取消。生产收尾仍以 5 秒为全局上限。
+
+全量 E2E 本机结果为 58 通过、8 失败。八项均为既有用例。P0 基线对照同样未通过两项 M3 teardown 与 show-trace 输出用例。多项目和团队上报定向复跑通过。worker 崩溃后 CDP 重连、两项 freshStorage／页面清理及弹窗页面层结果仍未归因。完整 App 验收需等待 D1a 固定宿主。
 
 ## D3 · 真实联合验收
 

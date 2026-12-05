@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -20,9 +20,30 @@ export interface ReporterRunBinding {
   runId: string;
   capture?: { grant: WorkerGrant; discoveryStamp: string; fileSources?: true };
   checkpoint?: CheckpointBinding;
+  rawTraceKey?: string;
 }
 
 export const envSpecDigest = (text: string): string => createHash('sha256').update(text).digest('hex');
+type RawTraceTarget = Pick<ReporterRunBinding, 'appDataDir' | 'envSpecDigest' | 'contextId'> & { runId?: string };
+const rawTraceMarker = (dir: string, runId: string): string => join(dir, `raw-trace-${runId}.ready`);
+
+export function rawTraceBinding(target: RawTraceTarget, project: string) {
+  const file = process.env[RUN_BINDINGS_ENV];
+  if (!file) return undefined;
+  return async (signal: AbortSignal): Promise<{ key: string; runId: string } | undefined> => {
+    const bindings = JSON.parse(await readFile(file, { encoding: 'utf8', signal })) as ReporterRunBinding[];
+    if (!Array.isArray(bindings)) return undefined;
+    const matches = bindings.filter(binding => binding?.project === project);
+    const item = matches[0];
+    if (matches.length !== 1 || typeof item?.rawTraceKey !== 'string' || !/^[0-9a-f]{64}$/.test(item.rawTraceKey) || !isUuid(item.runId) ||
+        item.appDataDir !== target.appDataDir || item.envSpecDigest !== target.envSpecDigest ||
+        item.contextId !== target.contextId || (target.contextId !== null && item.runId !== target.runId)) return undefined;
+    const dir = dirname(file);
+    await access(rawTraceMarker(dir, item.runId));
+    signal.throwIfAborted();
+    return { key: item.rawTraceKey, runId: item.runId };
+  };
+}
 
 export function createReporterBridge(optIn = false) {
   const dir = mkdtempSync(join(tmpdir(), 'agilelynx-run-'));
@@ -31,7 +52,11 @@ export function createReporterBridge(optIn = false) {
   let closed = false;
   process.env[RUN_BINDINGS_ENV] = file;
   return {
+    rawTraceKey: randomBytes(32).toString('hex'),
     captureState: optIn ? captureStateFor(file) : undefined,
+    enableRawTrace(runId: string): void {
+      if (!closed && isUuid(runId)) writeFileSync(rawTraceMarker(dir, runId), '', { mode: 0o600, flag: 'wx' });
+    },
     publish(bindings: ReporterRunBinding[], failure?: string): void {
       if (closed) return;
       writeFileSync(staged, JSON.stringify(failure === undefined ? bindings : { failure }), { mode: 0o600 });

@@ -1,0 +1,829 @@
+{
+  "contract": "raw-trace-source-v1",
+  "budgetMs": {
+    "probe": 500,
+    "registration": 1000,
+    "file": 2000,
+    "reporter": 5000
+  },
+  "fixture": {
+    "bearer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "run": "97e917f1-1fd8-43ba-921b-a556bbc238fe",
+    "workspace": "48bc1d34-3a0f-4490-8fff-83b543c99377",
+    "context": "3f14dbb4-4515-49e6-99d4-419b2bf95c42",
+    "signal": {
+      "seq": 7,
+      "testId": "test-fixture",
+      "project": "capture",
+      "retry": 0,
+      "parallelIndex": 1,
+      "workerIndex": 2,
+      "status": "failed",
+      "expectedStatus": "passed"
+    },
+    "captureEnabled": false,
+    "instances": 0,
+    "stages": 0
+  },
+  "templates": {
+    "api2Probe": {
+      "mode": "api2",
+      "method": "GET",
+      "path": "/api/v1/raw-trace-sources",
+      "headers": [
+        [
+          "Authorization",
+          "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      ],
+      "body": null
+    },
+    "api2Signal": {
+      "mode": "api2",
+      "method": "POST",
+      "path": "/api/v1/runs/97e917f1-1fd8-43ba-921b-a556bbc238fe/signals",
+      "headers": [
+        [
+          "Authorization",
+          "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"signals\":[{\"seq\":7,\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\"}]}"
+    },
+    "api2Register": {
+      "mode": "api2",
+      "method": "PUT",
+      "path": "/api/v1/runs/97e917f1-1fd8-43ba-921b-a556bbc238fe/raw-trace-sources/7",
+      "headers": [
+        [
+          "Authorization",
+          "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+    },
+    "api3Probe": {
+      "mode": "api3",
+      "method": "GET",
+      "path": "/api/v1/workspaces/48bc1d34-3a0f-4490-8fff-83b543c99377/raw-trace-sources",
+      "headers": [
+        [
+          "Authorization",
+          "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+          "X-Agilelynx-Context",
+          "3f14dbb4-4515-49e6-99d4-419b2bf95c42"
+        ]
+      ],
+      "body": null
+    },
+    "api3Signal": {
+      "mode": "api3",
+      "method": "POST",
+      "path": "/api/v1/workspaces/48bc1d34-3a0f-4490-8fff-83b543c99377/runs/97e917f1-1fd8-43ba-921b-a556bbc238fe/signals",
+      "headers": [
+        [
+          "Authorization",
+          "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+          "X-Agilelynx-Context",
+          "3f14dbb4-4515-49e6-99d4-419b2bf95c42"
+        ],
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"signals\":[{\"seq\":7,\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\"}]}"
+    },
+    "api3Register": {
+      "mode": "api3",
+      "method": "PUT",
+      "path": "/api/v1/workspaces/48bc1d34-3a0f-4490-8fff-83b543c99377/runs/97e917f1-1fd8-43ba-921b-a556bbc238fe/raw-trace-sources/7",
+      "headers": [
+        [
+          "Authorization",
+          "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+          "X-Agilelynx-Context",
+          "3f14dbb4-4515-49e6-99d4-419b2bf95c42"
+        ],
+        [
+          "Content-Type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+    }
+  },
+  "httpCases": [
+    {
+      "id": "api2_exposes_independent_capability",
+      "template": "api2Probe",
+      "expect": {"status": 200, "headers": [["Cache-Control", "no-store"]], "body": "{\"version\":\"raw-trace-source-v1\"}"}
+    },
+    {
+      "id": "api3_exposes_scoped_capability",
+      "template": "api3Probe",
+      "expect": {"status": 200, "headers": [["Cache-Control", "no-store"]], "body": "{\"version\":\"raw-trace-source-v1\"}"}
+    },
+    {
+      "id": "closed_extension",
+      "template": "api2Probe",
+      "appState": {
+        "enabled": false
+      },
+      "expect": {"status": 404, "headers": [["Cache-Control", "no-store"]]}
+    },
+    {
+      "id": "api2_route_absent_on_api3_host",
+      "template": "api2Probe",
+      "appState": {
+        "apiVersion": 3
+      },
+      "expect": {"status": 404, "headers": [["Cache-Control", "no-store"]]}
+    },
+    {
+      "id": "probe_rejects_body",
+      "template": "api2Probe",
+      "request": {
+        "body": "{}"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "scope_missing",
+      "template": "api3Probe",
+      "request": {
+        "headers": [
+          [
+            "Authorization",
+            "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ]
+        ]
+      },
+      "expect": {"status": 403, "headers": [["Cache-Control", "no-store"]], "errorCode": "local_scope_changed"}
+    },
+    {
+      "id": "duplicate_scoped_context",
+      "template": "api3Probe",
+      "request": {
+        "headers": [
+          [
+            "Authorization",
+            "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ],
+          [
+            "X-Agilelynx-Context",
+            "3f14dbb4-4515-49e6-99d4-419b2bf95c42"
+          ],
+          [
+            "X-Agilelynx-Context",
+            "3f14dbb4-4515-49e6-99d4-419b2bf95c42"
+          ]
+        ]
+      },
+      "expect": {"status": 403, "headers": [["Cache-Control", "no-store"]], "errorCode": "local_scope_changed"}
+    },
+    {
+      "id": "bearer_required",
+      "template": "api2Register",
+      "request": {
+        "headers": [
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ]
+      },
+      "expect": {"status": 401, "headers": [["Cache-Control", "no-store"]], "errorCode": "unauthorized"}
+    },
+    {
+      "id": "scope_expired",
+      "template": "api3Register",
+      "appState": {
+        "contextCurrent": false
+      },
+      "expect": {"status": 403, "headers": [["Cache-Control", "no-store"]], "errorCode": "local_scope_changed"}
+    },
+    {
+      "id": "legacy_subject_generation_changed",
+      "template": "api2Register",
+      "appState": {
+        "writerGenerationCurrent": false
+      },
+      "expect": {"status": 403, "headers": [["Cache-Control", "no-store"]], "errorCode": "local_scope_changed"}
+    },
+    {
+      "id": "capture_off_api2",
+      "template": "api2Register",
+      "expect": {"status": 201, "headers": [["Cache-Control", "no-store"]], "body": "{\"signalSeq\":7}"}
+    },
+    {
+      "id": "capture_off_api3_run_already_ended",
+      "template": "api3Register",
+      "appState": {
+        "runEnded": true
+      },
+      "expect": {"status": 201, "headers": [["Cache-Control", "no-store"]], "body": "{\"signalSeq\":7}"}
+    },
+    {
+      "id": "exact_retry_after_unknown_reply",
+      "template": "api2Register",
+      "appState": {
+        "priorDeclaration": "same"
+      },
+      "expect": {"status": 200, "headers": [["Cache-Control", "no-store"]], "body": "{\"signalSeq\":7}"}
+    },
+    {
+      "id": "conflicting_digest",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"}"
+      },
+      "appState": {
+        "priorDeclaration": "same"
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_source_conflict"}
+    },
+    {
+      "id": "conflicting_length",
+      "template": "api3Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4877,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "appState": {
+        "priorDeclaration": "same"
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_source_conflict"}
+    },
+    {
+      "id": "uncatalogued_viewer_version_can_register",
+      "template": "api3Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.0\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 201, "headers": [["Cache-Control", "no-store"]], "body": "{\"signalSeq\":7}"}
+    },
+    {
+      "id": "run_in_other_scope",
+      "template": "api3Register",
+      "appState": {
+        "runVisible": false
+      },
+      "expect": {"status": 404, "headers": [["Cache-Control", "no-store"]], "errorCode": "run_not_found"}
+    },
+    {
+      "id": "different_run_key",
+      "template": "api2Register",
+      "request": {
+        "path": "/api/v1/runs/b143bd69-8bb1-4935-9185-2b9b06a98f36/raw-trace-sources/7"
+      },
+      "expect": {"status": 404, "headers": [["Cache-Control", "no-store"]], "errorCode": "run_not_found"}
+    },
+    {
+      "id": "signal_missing",
+      "template": "api2Register",
+      "appState": {
+        "signalPresent": false
+      },
+      "expect": {"status": 404, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_missing"}
+    },
+    {
+      "id": "legacy_signal_without_worker",
+      "template": "api2Register",
+      "appState": {
+        "signal": {
+          "workerIndex": null
+        }
+      },
+      "expect": {"status": 404, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_missing"}
+    },
+    {
+      "id": "wrong_retry",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":1,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_changed"}
+    },
+    {
+      "id": "wrong_workerIndex",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":3,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_changed"}
+    },
+    {
+      "id": "wrong_parallelIndex",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":2,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_changed"}
+    },
+    {
+      "id": "wrong_project",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"another\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_changed"}
+    },
+    {
+      "id": "wrong_testId",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"other-case\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_changed"}
+    },
+    {
+      "id": "wrong_expectedStatus",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"timedOut\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_changed"}
+    },
+    {
+      "id": "changed_then_restored_signal",
+      "template": "api2Register",
+      "appState": {
+        "projectionIntact": false
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_changed"}
+    },
+    {
+      "id": "successful_retry_cannot_supply_failure",
+      "template": "api2Register",
+      "appState": {
+        "signal": {
+          "status": "passed",
+          "retry": 1
+        }
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_changed"}
+    },
+    {
+      "id": "deleted_original_signal_is_revoked",
+      "template": "api2Register",
+      "appState": {
+        "signalPresent": false,
+        "projectionIntact": false
+      },
+      "expect": {"status": 409, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_signal_changed"}
+    },
+    {
+      "id": "empty_project_and_seq_zero",
+      "template": "api2Register",
+      "request": {
+        "path": "/api/v1/runs/97e917f1-1fd8-43ba-921b-a556bbc238fe/raw-trace-sources/0",
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "appState": {
+        "signal": {
+          "project": "",
+          "seq": 0
+        }
+      },
+      "expect": {"status": 201, "headers": [["Cache-Control", "no-store"]], "body": "{\"signalSeq\":0}"}
+    },
+    {
+      "id": "noncanonical_seq",
+      "template": "api2Register",
+      "request": {
+        "path": "/api/v1/runs/97e917f1-1fd8-43ba-921b-a556bbc238fe/raw-trace-sources/07"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "query_is_not_an_option",
+      "template": "api2Register",
+      "request": {
+        "path": "/api/v1/runs/97e917f1-1fd8-43ba-921b-a556bbc238fe/raw-trace-sources/7?anything=1"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "arbitrary_label_is_not_native",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"trace\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "unexpected_path_or_data",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\",\"path\":\"fixture.zip\",\"data\":\"UEs=\"}"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "duplicate_key",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\",\"retry\":0}"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "null_worker",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":null,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "invalid_semver",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.064.1\",\"bytes\":4876,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "uppercase_digest",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":4876,\"sha256\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "max_zip_bytes",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":104857600,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 201, "headers": [["Cache-Control", "no-store"]], "body": "{\"signalSeq\":7}"}
+    },
+    {
+      "id": "file_too_large",
+      "template": "api2Register",
+      "request": {
+        "body": "{\"testId\":\"test-fixture\",\"project\":\"capture\",\"retry\":0,\"parallelIndex\":1,\"workerIndex\":2,\"status\":\"failed\",\"expectedStatus\":\"passed\",\"producer\":\"playwright-test-native\",\"playwrightVersion\":\"1.64.1\",\"bytes\":104857601,\"sha256\":\"5496fcc7962bb2421eec5f999d21830e419278a3a3b7d383c8350f80068442c5\"}"
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "max_http_body",
+      "template": "api2Register",
+      "request": {
+        "bodyPadToBytes": 4096
+      },
+      "expect": {"status": 201, "headers": [["Cache-Control", "no-store"]], "body": "{\"signalSeq\":7}"}
+    },
+    {
+      "id": "http_body_limit",
+      "template": "api2Register",
+      "request": {
+        "bodyPadToBytes": 4097
+      },
+      "expect": {"status": 413, "headers": [["Cache-Control", "no-store"]], "errorCode": "payload_too_large"}
+    },
+    {
+      "id": "json_content_type_parameter",
+      "template": "api2Register",
+      "request": {
+        "headers": [
+          [
+            "Authorization",
+            "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ],
+          [
+            "Content-Type",
+            "application/json; charset=utf-8"
+          ]
+        ]
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "duplicate_content_type",
+      "template": "api2Register",
+      "request": {
+        "headers": [
+          [
+            "Authorization",
+            "Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ]
+      },
+      "expect": {"status": 400, "headers": [["Cache-Control", "no-store"]], "errorCode": "invalid_request"}
+    },
+    {
+      "id": "deadline_before_commit",
+      "template": "api2Register",
+      "appState": {
+        "expiredBeforeCommit": true
+      },
+      "expect": {"status": 503, "headers": [["Cache-Control", "no-store"]], "errorCode": "raw_trace_source_unavailable"}
+    },
+    {
+      "id": "shutdown_in_progress",
+      "template": "api2Register",
+      "appState": {
+        "shuttingDown": true
+      },
+      "expect": {"status": 503, "headers": [["Cache-Control", "no-store"]], "errorCode": "shutting_down"}
+    }
+  ],
+  "capabilityResponses": [
+    {
+      "id": "exact_version",
+      "status": 200,
+      "body": "{\"version\":\"raw-trace-source-v1\"}",
+      "allowsExtension": true
+    },
+    {
+      "id": "old_app",
+      "status": 404,
+      "body": null,
+      "allowsExtension": false
+    },
+    {
+      "id": "unknown_version",
+      "status": 200,
+      "body": "{\"version\":\"raw-trace-source-v2\"}",
+      "allowsExtension": false
+    },
+    {
+      "id": "extra_key",
+      "status": 200,
+      "body": "{\"version\":\"raw-trace-source-v1\",\"limits\":true}",
+      "allowsExtension": false
+    },
+    {
+      "id": "duplicate_version",
+      "status": 200,
+      "body": "{\"version\":\"raw-trace-source-v1\",\"version\":\"raw-trace-source-v1\"}",
+      "allowsExtension": false
+    }
+  ],
+  "clientTimelines": [
+    {
+      "id": "both_attempts_share_file_budget",
+      "mode": "api2",
+      "traceStartMs": 0,
+      "reporterDeadlineMs": 5000,
+      "events": [
+        {
+          "atMs": 1000,
+          "event": "hash_done"
+        },
+        {
+          "atMs": 1080,
+          "event": "send"
+        },
+        {
+          "atMs": 1650,
+          "event": "outcome_unknown"
+        },
+        {
+          "atMs": 1800,
+          "event": "send"
+        },
+        {
+          "atMs": 2050,
+          "event": "success"
+        }
+      ],
+      "expected": {
+        "sent": 2,
+        "accepted": false
+      }
+    },
+    {
+      "id": "retry_uses_original_request_before_deadline",
+      "mode": "api3",
+      "traceStartMs": 200,
+      "reporterDeadlineMs": 5000,
+      "events": [
+        {
+          "atMs": 500,
+          "event": "hash_done"
+        },
+        {
+          "atMs": 700,
+          "event": "send"
+        },
+        {
+          "atMs": 1000,
+          "event": "outcome_unknown"
+        },
+        {
+          "atMs": 1200,
+          "event": "send"
+        },
+        {
+          "atMs": 1400,
+          "event": "success"
+        }
+      ],
+      "expected": {
+        "sent": 2,
+        "accepted": true
+      }
+    },
+    {
+      "id": "no_api2_retry_after_discovery_change",
+      "mode": "api2",
+      "traceStartMs": 100,
+      "reporterDeadlineMs": 5000,
+      "events": [
+        {
+          "atMs": 200,
+          "event": "hash_done"
+        },
+        {
+          "atMs": 300,
+          "event": "send"
+        },
+        {
+          "atMs": 550,
+          "event": "outcome_unknown"
+        },
+        {
+          "atMs": 700,
+          "event": "discovery_changed"
+        },
+        {
+          "atMs": 750,
+          "event": "send"
+        },
+        {
+          "atMs": 780,
+          "event": "success"
+        }
+      ],
+      "expected": {
+        "sent": 1,
+        "accepted": false
+      }
+    },
+    {
+      "id": "no_scoped_retry_after_context_change",
+      "mode": "api3",
+      "traceStartMs": 100,
+      "reporterDeadlineMs": 5000,
+      "events": [
+        {
+          "atMs": 200,
+          "event": "hash_done"
+        },
+        {
+          "atMs": 300,
+          "event": "send"
+        },
+        {
+          "atMs": 550,
+          "event": "outcome_unknown"
+        },
+        {
+          "atMs": 700,
+          "event": "context_changed"
+        },
+        {
+          "atMs": 750,
+          "event": "send"
+        },
+        {
+          "atMs": 780,
+          "event": "success"
+        }
+      ],
+      "expected": {
+        "sent": 1,
+        "accepted": false
+      }
+    },
+    {
+      "id": "reporter_cap_wins_over_file_budget",
+      "mode": "api3",
+      "traceStartMs": 4410,
+      "reporterDeadlineMs": 5000,
+      "events": [
+        {
+          "atMs": 4500,
+          "event": "hash_done"
+        },
+        {
+          "atMs": 4550,
+          "event": "send"
+        },
+        {
+          "atMs": 4800,
+          "event": "outcome_unknown"
+        },
+        {
+          "atMs": 5060,
+          "event": "send"
+        },
+        {
+          "atMs": 5100,
+          "event": "success"
+        }
+      ],
+      "expected": {
+        "sent": 1,
+        "accepted": false
+      }
+    },
+    {
+      "id": "unauthorized_invalidates_api2_even_without_discovery",
+      "mode": "api2",
+      "traceStartMs": 10,
+      "reporterDeadlineMs": 5000,
+      "events": [
+        {
+          "atMs": 200,
+          "event": "hash_done"
+        },
+        {
+          "atMs": 250,
+          "event": "send"
+        },
+        {
+          "atMs": 400,
+          "event": "unauthorized"
+        },
+        {
+          "atMs": 510,
+          "event": "send"
+        },
+        {
+          "atMs": 520,
+          "event": "success"
+        }
+      ],
+      "expected": {
+        "sent": 1,
+        "accepted": false
+      }
+    },
+    {
+      "id": "single_confirmation_only",
+      "mode": "api2",
+      "traceStartMs": 0,
+      "reporterDeadlineMs": 5000,
+      "events": [
+        {
+          "atMs": 10,
+          "event": "hash_done"
+        },
+        {
+          "atMs": 100,
+          "event": "send"
+        },
+        {
+          "atMs": 500,
+          "event": "outcome_unknown"
+        },
+        {
+          "atMs": 700,
+          "event": "send"
+        },
+        {
+          "atMs": 800,
+          "event": "outcome_unknown"
+        },
+        {
+          "atMs": 900,
+          "event": "send"
+        },
+        {
+          "atMs": 1000,
+          "event": "success"
+        }
+      ],
+      "expected": {
+        "sent": 2,
+        "accepted": false
+      }
+    }
+  ]
+}

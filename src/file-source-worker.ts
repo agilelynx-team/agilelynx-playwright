@@ -5,6 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { CaptureRef, CaptureRunState } from './failure-capture.js';
 import { fileSourcePeer, pinFailureFile, type FileSourceKind, type TestTraceHeader } from './file-source-artifact.js';
 import { fileAttachmentProof, writeFailureFiles } from './file-source-record.js';
+import { rawTraceAttempt } from './raw-trace-client.js';
+import { rawTraceProof } from './raw-trace-proof.js';
 
 type Attachment = TestInfo['attachments'][number];
 type Proof = NonNullable<ReturnType<typeof fileAttachmentProof>>;
@@ -14,9 +16,11 @@ type Tracing = {
   _shouldAbandonTrace?: () => boolean;
   _contextCreatedEvent?: TestTraceHeader;
 };
-type Watch = { peer: NonNullable<ReturnType<typeof fileSourcePeer>>; candidates: Candidate[];
+type Watch = { peer: NonNullable<ReturnType<typeof fileSourcePeer>>; candidates: Candidate[]; capture: boolean;
   stage?: { ref: CaptureRef; deadline: number } };
 const watches = new WeakMap<TestInfo, Watch>();
+type CaptureSource = { state: CaptureRunState; deadline: (clock: () => number) => number | undefined };
+type RawTraceBinding = (signal: AbortSignal) => Promise<{ key: string; runId: string } | undefined>;
 
 function remember(info: TestInfo, watch: Watch, attachment: Attachment, kind: FileSourceKind,
   source: Pick<Proof, 'testTrace' | 'originalTrace' | 'expectedSha256'>): void {
@@ -31,12 +35,11 @@ function remember(info: TestInfo, watch: Watch, attachment: Attachment, kind: Fi
 }
 
 /** Observe only the audited Playwright result producers, before the final result is sent. */
-export function watchNativeFailureFiles(info: TestInfo, state: CaptureRunState,
-  tracingDeadline: (clock: () => number) => number | undefined): void {
+export function watchNativeFailureFiles(info: TestInfo, capture?: CaptureSource, rawTrace?: RawTraceBinding): void {
   const peer = fileSourcePeer();
   const tracing = (info as { _tracing?: Tracing })._tracing;
-  if (!peer || typeof tracing?.stopIfNeeded !== 'function' || watches.has(info) || !state.active()) return;
-  const watch: Watch = { peer, candidates: [] };
+  if (!peer || typeof tracing?.stopIfNeeded !== 'function' || watches.has(info) || (!capture?.state.active() && !rawTrace)) return;
+  const watch: Watch = { peer, candidates: [], capture: !!capture };
   const attachments = info.attachments;
   const originalStop = tracing.stopIfNeeded;
   const abandon = tracing._shouldAbandonTrace;
@@ -45,34 +48,54 @@ export function watchNativeFailureFiles(info: TestInfo, state: CaptureRunState,
     { wallTime: marker.wallTime, monotonicTime: marker.monotonicTime } : undefined;
   tracing.stopIfNeeded = async function () {
     const { stage } = watch;
+    const rawAttempt = rawTrace && info.status && rawTraceAttempt({ testId: info.testId, project: info.project.name, retry: info.retry,
+      parallelIndex: info.parallelIndex, workerIndex: info.workerIndex, status: info.status, expectedStatus: info.expectedStatus });
     const path = join(info.outputDir, 'trace.zip');
     const before = attachments.length;
     let replaced: string | undefined;
     let native = false;
-    if (stage && header && abandon) try {
+    if ((stage || rawAttempt) && header && abandon) try {
       native = !abandon.call(this);
       if (native) replaced = pinFailureFile(path)?.file;
     } catch { /* original Playwright tracing remains unaffected */ }
     try {
       await originalStop.call(this);
-      if (!stage || info.status !== stage.ref.attempt.status) return;
+      const captureMatches = stage && capture && info.status === stage.ref.attempt.status;
+      let registeredNative: ReturnType<typeof pinFailureFile>;
       // The captured native finalizer allocated this attempt's standard output,
       // while the header pins the actual TestTracing instance to its result.
       if (native && header) {
         const added = attachments.slice(before).filter((attachment) => attachment.path === path);
         const current = pinFailureFile(path);
-        if (current && current.file !== replaced && added.length === 1)
-          remember(info, watch, added[0]!, 'trace', { testTrace: header });
+        if (current && current.file !== replaced && added.length === 1) {
+          const attachment = added[0]!;
+          if (captureMatches) remember(info, watch, attachment, 'trace', { testTrace: header });
+          if (rawAttempt && attachments.filter(item => item.name === 'trace').length === 1 &&
+              attachment.name === 'trace' && attachment.contentType === 'application/zip' && attachment.body === undefined)
+            registeredNative = current;
+        }
       }
-      const proofs = watch.candidates.filter(({ attachment, proof }) => attachments.includes(attachment) &&
-        attachments.filter(({ name }) => name === proof.kind).length === 1).map(({ proof }) => proof);
-      const currentDeadline = tracingDeadline(peer.now);
-      const workMs = currentDeadline === undefined ? 0 :
-        Math.min(40, Math.floor(Math.min(stage.deadline, currentDeadline) - performance.now()));
-      if (proofs.length && workMs > 0) {
-        const signal = AbortSignal.timeout(workMs);
-        await Promise.race([writeFailureFiles(state, stage.ref, proofs, stage.deadline, performance.now() + workMs, signal),
-          delay(workMs, undefined, { signal })]).catch(() => {});
+      if (captureMatches) {
+        const proofs = watch.candidates.filter(({ attachment, proof }) => attachments.includes(attachment) &&
+          attachments.filter(({ name }) => name === proof.kind).length === 1).map(({ proof }) => proof);
+        const currentDeadline = capture.deadline(peer.now);
+        const workMs = currentDeadline === undefined ? 0 :
+          Math.min(40, Math.floor(Math.min(stage.deadline, currentDeadline) - performance.now()));
+        if (proofs.length && workMs > 0) {
+          const signal = AbortSignal.timeout(workMs);
+          await Promise.race([writeFailureFiles(capture.state, stage.ref, proofs, stage.deadline, performance.now() + workMs, signal),
+            delay(workMs, undefined, { signal })]).catch(() => {});
+        }
+      }
+      if (rawTrace && rawAttempt && rawAttempt.status === info.status && registeredNative && header) {
+        const pin = registeredNative;
+        const signal = AbortSignal.timeout(40);
+        const persist = async () => {
+          const binding = await rawTrace(signal);
+          if (binding && !signal.aborted)
+            attachments.push(rawTraceProof(binding.key, binding.runId, rawAttempt, path, pin, peer.version, header));
+        };
+        await Promise.race([persist(), delay(40, undefined, { signal })]).catch(() => {});
       }
     } finally {
       tracing.stopIfNeeded = originalStop;
@@ -86,7 +109,7 @@ export function watchNativeFailureFiles(info: TestInfo, state: CaptureRunState,
 export async function attachNativeFailureFile(info: TestInfo, kind: FileSourceKind, path: string, contentType: string,
   nativeBytes?: Buffer): Promise<void> {
   const watch = watches.get(info);
-  const original = watch ? pinFailureFile(path) : undefined;
+  const original = watch?.capture ? pinFailureFile(path) : undefined;
   const before = info.attachments.length;
   await info.attach(kind, { path, contentType });
   if (!watch || !original) return;

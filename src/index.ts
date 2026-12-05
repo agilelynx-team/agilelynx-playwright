@@ -6,7 +6,7 @@ import { resetCounters, type MetaBody } from './meta.js';
 import { beginLiveCapture, captureBeforeClose, liveCaptureDeadline } from './live-capture.js';
 import { failureCaptureForSession } from './failure-capture.js';
 import { attachNativeFailureFile, watchNativeFailureFiles } from './file-source-worker.js';
-import { openWorkerSession, warn, WORKER_SETUP_TIMEOUT_MS, type AgilelynxConfig, type WorkerSession } from './session.js';
+import { openWorkerSession, rawTraceForSession, warn, WORKER_SETUP_TIMEOUT_MS, type AgilelynxConfig, type WorkerSession } from './session.js';
 
 // Everything from @playwright/test (Page, Locator, devices, defineConfig, …), so test files change
 // only their import source (package spec §1, §2.1). The explicit `test` / `expect` exports below
@@ -158,8 +158,12 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
     async ({ agilelynxSession: s }, use, testInfo) => {
       resetCounters(s.counters);
       const fileState = failureCaptureForSession(s)?.fileState;
-      if (fileState) try {
-        watchNativeFailureFiles(testInfo, fileState, clock => liveCaptureDeadline(testInfo, clock));
+      const userTrace = (testInfo.project.use as { trace?: unknown }).trace;
+      const nativeMode = typeof userTrace === 'string' ? userTrace : (userTrace as { mode?: string } | undefined)?.mode;
+      const rawTrace = nativeMode && nativeMode !== 'off' ? rawTraceForSession(s) : undefined;
+      if (fileState || rawTrace) try {
+        watchNativeFailureFiles(testInfo, fileState ? { state: fileState, deadline: clock => liveCaptureDeadline(testInfo, clock) } : undefined,
+          rawTrace);
       } catch { /* optional proof */ }
       await use();
       const body: MetaBody = {

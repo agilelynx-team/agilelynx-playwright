@@ -165,7 +165,7 @@ function deadlineSignal(deadline: number): AbortSignal {
   return AbortSignal.timeout(Math.max(0, Math.ceil(deadline - performance.now())));
 }
 
-async function responseBody(response: Response, limit = MAX_REPLY_BYTES): Promise<unknown> {
+export async function responseBody(response: Response, limit = MAX_REPLY_BYTES): Promise<unknown> {
   if (!response.body) return undefined;
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -187,7 +187,7 @@ async function responseBody(response: Response, limit = MAX_REPLY_BYTES): Promis
 }
 
 interface CaptureResponse { status: number; body: unknown }
-const connectionLost = (error: unknown): boolean => {
+export const connectionLost = (error: unknown): boolean => {
   const code = (error as { cause?: { code?: string } } | undefined)?.cause?.code;
   return code !== undefined && ['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT'].includes(code);
 };

@@ -4,6 +4,7 @@ import type { ScenarioSpec } from './env-spec.js';
 import { captureForClient, FailureCaptureClient, type CaptureRunState } from './failure-capture.js';
 import { checkpointError, checkpointForClient, CheckpointTransport } from './checkpoint-run.js';
 import { parseProfileAccess, type ProfileAccessStatus } from './profile-access.js';
+import { rawTraceForClient, rawTraceSignalBody, RawTraceClient, type RawTraceSignalBatch } from './raw-trace-client.js';
 import { parseAccountContext, ScopedClient, scopeChanged, type AccountContext } from './scoped-client.js';
 export type { ProfileAccessStatus, ProfileAccessItem, ProfileAccessLimit } from './profile-access.js';
 
@@ -147,6 +148,7 @@ export class AppClient {
   #teamWorkspaces = false;
   #context?: Promise<AccountContext>;
   #checkpointStamp?: string;
+  #writer = new AbortController();
 
   private constructor(dir: string, port: number, token: string, timeoutMs: number, startTimeoutMs: number) {
     this.#dir = dir;
@@ -218,13 +220,23 @@ export class AppClient {
       context.accountContextId,
       spec?.version === 2 ? spec.workspaceId : context.personalWorkspaceId,
       spec?.version === 2 ? spec.groupId : undefined,
-      (method, path, body, timeout) => this.#request(method, path, body, true, timeout, context),
+      (method, path, body, timeout, rawTrace) => this.#request(method, path, body, true, timeout, context, rawTrace),
       this.#timeoutMs,
       this.#startTimeoutMs,
     );
   }
 
   get apiVersion(): number { return this.#apiVersion; }
+
+  async [rawTraceForClient](id: string, scope?: ScopedClient): Promise<RawTraceClient | undefined> {
+    if (scope?.groupId !== undefined || (this.#apiVersion >= 3) !== !!scope) return undefined;
+    const locator = { port: this.#port, token: this.#token };
+    const writer = this.#writer.signal;
+    const context = scope ? await this.#context : undefined;
+    if (scope && (!context || scope.contextId !== context.accountContextId || scope.workspaceId !== context.personalWorkspaceId))
+      return undefined;
+    return new RawTraceClient(this.#dir, locator, id, context, writer);
+  }
 
   async [checkpointForClient](scope: ScopedClient | undefined, deadline: number, expectedStamp?: string): Promise<CheckpointTransport> {
     if (scope?.groupId !== undefined || (this.#apiVersion >= 3) !== !!scope) throw checkpointError('checkpoint_unavailable');
@@ -279,8 +291,8 @@ export class AppClient {
   async patchRun(id: string, body: RunPatch): Promise<void> {
     await this.#request('PATCH', `/runs/${encodeURIComponent(id)}`, body);
   }
-  async postSignals(id: string, signals: Signal[]): Promise<void> {
-    await this.#request('POST', `/runs/${encodeURIComponent(id)}/signals`, { signals });
+  async postSignals(id: string, signals: Signal[], rawTrace?: RawTraceSignalBatch): Promise<void> {
+    await this.#request('POST', `/runs/${encodeURIComponent(id)}/signals`, { signals }, true, this.#timeoutMs, undefined, rawTrace);
   }
   license(): Promise<LicenseStatus> {
     return this.#request('GET', '/license');
@@ -304,6 +316,7 @@ export class AppClient {
   }
 
   async #reload(context?: AccountContext, timeoutMs = this.#timeoutMs): Promise<void> {
+    this.#invalidateWriter();
     const d = await readDiscovery(this.#dir);
     if (context) {
       let current: AccountContext;
@@ -324,12 +337,18 @@ export class AppClient {
     this.#token = d.token;
   }
 
+  #invalidateWriter(): void {
+    this.#writer.abort();
+    this.#writer = new AbortController();
+  }
+
   /**
    * One request with at most one retry. Retried only when nothing could have been
    * processed: connection refused, or a 401 (Bearer rejected). Any other failure
    * is not retried, so non-idempotent calls never run twice.
    */
-  async #request<T>(method: string, path: string, body?: unknown, auth = true, timeoutMs = this.#timeoutMs, context?: AccountContext): Promise<T> {
+  async #request<T>(method: string, path: string, body?: unknown, auth = true, timeoutMs = this.#timeoutMs,
+    context?: AccountContext, rawTrace?: RawTraceSignalBatch): Promise<T> {
     const deadline = context ? performance.now() + timeoutMs : undefined;
     const remaining = (): number => {
       if (deadline === undefined) return timeoutMs;
@@ -340,7 +359,11 @@ export class AppClient {
     let res: Response | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        res = await this.#once(method, path, body, auth, remaining(), context);
+        const locator = { port: this.#port, token: this.#token };
+        const payload = rawTrace ? await rawTraceSignalBody((body as { signals: Signal[] }).signals, rawTrace, locator, context, attempt !== 0) : body;
+        if (rawTrace && (!rawTrace.trace.ready || rawTrace.cancel?.aborted || rawTrace.beforeDeadline?.() === false))
+          rawTrace.sent.clear();
+        res = await this.#once(method, path, rawTrace && rawTrace.sent.size === 0 ? body : payload, auth, remaining(), context);
       } catch (err) {
         if (err instanceof AgilelynxError) throw err;
         if (isTimeout(err)) throw timedOut(method, path, timeoutMs);
@@ -349,6 +372,8 @@ export class AppClient {
         await this.#reload(context, remaining());
         continue;
       }
+      if (res.status === 401 || res.status === 403) rawTrace?.trace.close();
+      if (res.status === 401 && auth) this.#invalidateWriter();
       if (res.status === 401 && auth && attempt === 0) {
         await res.arrayBuffer().catch(() => undefined);
         await this.#reload(context, remaining());
@@ -356,7 +381,12 @@ export class AppClient {
       }
       break;
     }
-    return this.#read(res!, method, path, auth, timeoutMs);
+    try {
+      return await this.#read<T>(res!, method, path, auth, timeoutMs);
+    } catch (error) {
+      if (error instanceof AgilelynxError && error.code === 'local_scope_changed') this.#invalidateWriter();
+      throw error;
+    }
   }
 
   async #read<T>(r: Response, method: string, path: string, auth: boolean, timeoutMs: number): Promise<T> {

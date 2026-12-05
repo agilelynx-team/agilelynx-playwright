@@ -17,6 +17,9 @@ import type { AttachmentApproval, AttachmentRegistration, ScopedClient, TeamRun,
 import { warn } from './session.js';
 import { digestFailureFile } from './file-source-artifact.js';
 import { readFailureFiles } from './file-source-record.js';
+import { RAW_TRACE_FILE_MS, rawTraceAttempt, rawTraceForClient, type RawTraceAttempt, type RawTraceClient,
+  type RawTraceSignalBatch } from './raw-trace-client.js';
+import { RAW_TRACE_PROOF, readRawTraceProof } from './raw-trace-proof.js';
 
 const FLUSH_COUNT = 50;
 const FLUSH_INTERVAL_MS = 2000;
@@ -37,10 +40,12 @@ type RegisteredRun = {
   accepting: boolean;
   capture?: { client: FailureCaptureClient; authorization: CaptureAuthorization; fileSources: boolean };
   checkpoint?: CheckpointTransport;
+  rawTrace?: RawTraceClient;
 };
 type SourceAttachments = readonly TestResult['attachments'][number][];
+type RawTraceSource = { attempt: RawTraceAttempt; proof: NonNullable<ReturnType<typeof readRawTraceProof>> };
 type PendingSignal = { run: RegisteredRun; signal: Signal | TeamSignal; registrations: AttachmentRegistration[];
-  capture?: CaptureRef; sourceAttachments?: SourceAttachments };
+  capture?: CaptureRef; sourceAttachments?: SourceAttachments; rawTrace?: RawTraceSource };
 let checkpointChoiceConsumed = false;
 
 export interface ReporterOptions {
@@ -64,13 +69,14 @@ export function truncateUtf8(s: string, maxBytes: number): string {
 }
 
 /** Split into POST bodies of at most 500 signals and 2 MiB. */
-export function chunkSignals<T extends { seq: number }>(signals: T[], maxCount = MAX_BATCH): T[][] {
+export function chunkSignals<T extends { seq: number }>(signals: T[], maxCount = MAX_BATCH,
+  extensionBytes: (signal: T) => number = () => 0): T[][] {
   const out: T[][] = [];
   let cur: T[] = [];
   let bytes = 0;
   const overhead = 64; // {"signals":[ ... ]} and separators
   for (const s of signals) {
-    const n = Buffer.byteLength(JSON.stringify(s)) + 1;
+    const n = Buffer.byteLength(JSON.stringify(s)) + 1 + extensionBytes(s);
     if (cur.length > 0 && (cur.length >= maxCount || bytes + n + overhead > MAX_BATCH_BYTES)) {
       out.push(cur);
       cur = [];
@@ -155,6 +161,8 @@ export default class AgilelynxReporter implements Reporter {
   #chain: Promise<void> = Promise.resolve();
   #captureChain: Promise<void> = Promise.resolve();
   #fileSourceChain: Promise<void> = Promise.resolve();
+  #rawTraceChain: Promise<void> = Promise.resolve();
+  #rawTraceAbort = new AbortController();
   #endDeadline = Infinity;
   #postWarned = false;
   #bindingWarned = false;
@@ -192,6 +200,9 @@ export default class AgilelynxReporter implements Reporter {
     this.#endDeadline = Infinity;
     this.#captureChain = Promise.resolve();
     this.#fileSourceChain = Promise.resolve();
+    this.#rawTraceAbort.abort();
+    this.#rawTraceAbort = new AbortController();
+    this.#rawTraceChain = Promise.resolve();
     let bridge: ReturnType<typeof createReporterBridge> | undefined;
     const bindings: ReporterRunBinding[] = [];
     let captureTarget: { client: AppClient; run: RegisteredRun; projects: ProjectInput[] } | undefined;
@@ -250,7 +261,7 @@ export default class AgilelynxReporter implements Reporter {
         return;
       }
       if ((!(firstClient instanceof AppClient) || firstClient.apiVersion < 3) && projects.every((p) => p.spec.version === 1)) {
-        const run = await this.#registerLegacy(firstClient, projects, payload);
+        const run = await this.#registerLegacy(firstClient, projects, payload, bindings);
         if (captureEligible) captureTarget = { client: firstClient, run, projects };
         return;
       }
@@ -260,7 +271,7 @@ export default class AgilelynxReporter implements Reporter {
           const client = dir === first.dir ? firstClient : await this.#connect(dir);
           if (!(client instanceof AppClient) || client.apiVersion < 3) {
             const personal = group.filter((p) => p.spec.version === 1);
-            if (personal.length > 0) await this.#registerLegacy(client, personal, payload);
+            if (personal.length > 0) await this.#registerLegacy(client, personal, payload, bindings);
             if (personal.length !== group.length) warn('未登记团队运行：应用尚未启用团队工作区 API3');
             continue;
           }
@@ -281,12 +292,14 @@ export default class AgilelynxReporter implements Reporter {
               const run: RegisteredRun = {
                 id, client: scope, scope, team: spec.version === 2, approvals: approvedRoots, nextSeq: 0, accepting: true,
               };
+              if (!run.team) await this.#beginRawTrace(client, run);
               if (captureEligible && scoped.length === projects.length && spec.version === 1) {
                 captureTarget = { client, run, projects };
               }
               for (const p of scoped) {
                 this.#registered.set(p.name, run);
-                bindings.push({ project: p.name, appDataDir: dir, envSpecDigest: p.digest, contextId: scope.contextId, runId: id });
+                bindings.push({ project: p.name, appDataDir: dir, envSpecDigest: p.digest, contextId: scope.contextId, runId: id,
+                  ...(run.rawTrace && bridge ? { rawTraceKey: bridge.rawTraceKey } : {}) });
               }
             } catch (e) {
               warn(`未登记本次运行：${errText(e)}`);
@@ -364,9 +377,11 @@ export default class AgilelynxReporter implements Reporter {
     if (!id || abort.aborted || performance.now() >= deadline) throw checkpointError('checkpoint_run_cancelled');
     const run: RegisteredRun = { id, client: scope ?? client, scope, team: false, approvals: [], nextSeq: 0,
       accepting: true, checkpoint: transport };
+    await this.#beginRawTrace(client, run);
     for (const p of projects) {
       this.#registered.set(p.name, run);
       bindings.push({ project: p.name, appDataDir: p.dir, envSpecDigest: p.digest, contextId: scope?.contextId ?? null, runId: id,
+        ...(run.rawTrace && this.#bridge ? { rawTraceKey: this.#bridge.rawTraceKey } : {}),
         checkpoint: { decision: ready?.decision ?? 'ordinaryConfirmed', discoveryStamp: transport.discoveryStamp,
           profileIds: projectIds.get(p.name) ?? [] } });
     }
@@ -402,9 +417,27 @@ export default class AgilelynxReporter implements Reporter {
     }
   }
 
-  async #registerLegacy(client: RunClient, projects: ProjectInput[], payload: Omit<NewRun, 'projects'>): Promise<RegisteredRun> {
+  async #beginRawTrace(client: AppClient, run: RegisteredRun): Promise<void> {
+    const bridge = this.#bridge;
+    if (!bridge || !isUuid(run.id)) return;
+    const trace = await client[rawTraceForClient](run.id, run.scope);
+    if (!trace) return;
+    run.rawTrace = trace;
+    void trace.probe(this.#rawTraceAbort.signal).then(ready => {
+      if (ready && run.accepting) bridge.enableRawTrace(run.id);
+    }).catch(() => trace.close());
+  }
+
+  async #registerLegacy(client: RunClient, projects: ProjectInput[], payload: Omit<NewRun, 'projects'>,
+    bindings: ReporterRunBinding[]): Promise<RegisteredRun> {
     const id = await client.createRun({ ...payload, projects: projects.map(personalProject) });
     const run: RegisteredRun = { id, client, team: false, approvals: [], nextSeq: 0, accepting: true };
+    if (client instanceof AppClient) await this.#beginRawTrace(client, run);
+    if (run.rawTrace && this.#bridge) for (const p of projects) {
+      if (p.dir !== projects[0]!.dir) continue;
+      bindings.push({ project: p.name, appDataDir: p.dir, envSpecDigest: p.digest, contextId: null, runId: id,
+        rawTraceKey: this.#bridge.rawTraceKey });
+    }
     for (const p of projects) this.#registered.set(p.name, run);
     return run;
   }
@@ -441,7 +474,7 @@ export default class AgilelynxReporter implements Reporter {
     const message = result.error?.message;
     const capture = this.#readCapture(run, project, test, result);
     const attachments = result.attachments
-      .filter((a) => a.name !== 'agilelynx-meta' && a.name !== CAPTURE_REF_NAME && a.path)
+      .filter((a) => a.name !== 'agilelynx-meta' && a.name !== CAPTURE_REF_NAME && a.name !== RAW_TRACE_PROOF && a.path)
       .map((a) => ({ name: a.name, path: a.path!, contentType: a.contentType }));
     const file = relative(this.#rootDir, test.location.file).split('\\').join('/');
     const common: Omit<Signal, 'attachments'> = {
@@ -474,7 +507,14 @@ export default class AgilelynxReporter implements Reporter {
     } : { ...common, attachments };
     const sourceAttachments = capture && run.capture?.fileSources ?
       result.attachments.filter(({ name }) => name === 'trace' || name === 'screenshot').map((attachment) => ({ ...attachment })) : undefined;
-    this.#buf.push({ run, signal, registrations, capture, sourceAttachments });
+    let rawTrace: RawTraceSource | undefined;
+    if (run.rawTrace?.ready && this.#bridge) {
+      const attempt = rawTraceAttempt({ testId: test.id, project, retry: result.retry, parallelIndex: result.parallelIndex,
+        workerIndex: result.workerIndex, status: result.status, expectedStatus: test.expectedStatus });
+      const proof = attempt && readRawTraceProof(this.#bridge.rawTraceKey, run.id, attempt, result.attachments);
+      if (attempt && proof) rawTrace = { attempt, proof };
+    }
+    this.#buf.push({ run, signal, registrations, capture, sourceAttachments, rawTrace });
     if (this.#buf.length >= this.#flushCount) this.#flush();
     else if (!this.#timer) {
       this.#timer = setTimeout(() => this.#flush(), this.#flushMs);
@@ -497,6 +537,7 @@ export default class AgilelynxReporter implements Reporter {
     this.#endDeadline = performance.now() + this.#endMs;
     this.#checkpointAbort?.abort();
     if (this.#registered.size === 0) {
+      this.#rawTraceAbort.abort();
       await this.#interruptCheckpoint(this.#endDeadline);
       this.#clearBindings();
       return undefined;
@@ -530,15 +571,19 @@ export default class AgilelynxReporter implements Reporter {
     let reportDone = false;
     const all = this.#chain.then(() => {
       reportDone = true;
-      return this.#captureChain;
-    }).then(() => this.#fileSourceChain);
+      return Promise.all([this.#captureChain.then(() => this.#fileSourceChain), this.#rawTraceChain]);
+    });
     try {
       if ((await Promise.race([all.then(() => 'done' as const), timedOut])) === 'timeout' && !reportDone) {
         warn(`向应用补报运行结果超过 ${this.#endMs} ms，已放弃`);
       }
     } finally {
       clearTimeout(timer);
-      for (const run of totalsByRun.keys()) run.accepting = false;
+      this.#rawTraceAbort.abort();
+      for (const run of totalsByRun.keys()) {
+        run.accepting = false;
+        run.rawTrace?.close();
+      }
       this.#clearBindings();
     }
     return undefined;
@@ -552,12 +597,32 @@ export default class AgilelynxReporter implements Reporter {
     this.#buf = [];
     for (const [run, entries] of groupBy(batch, (entry) => entry.run)) {
       const bySeq = new Map(entries.map((entry) => [entry.signal.seq, entry]));
-      for (const chunk of chunkSignals(entries.map((entry) => entry.signal), run.team ? FLUSH_COUNT : MAX_BATCH)) {
+      const workerBytes = (signal: Signal | TeamSignal) => {
+        const source = bySeq.get(signal.seq)?.rawTrace;
+        return source ? 15 + String(source.attempt.workerIndex).length : 0;
+      };
+      for (const chunk of chunkSignals(entries.map((entry) => entry.signal), run.team ? FLUSH_COUNT : MAX_BATCH, workerBytes)) {
         this.#enqueue(run, async () => {
-          if (!run.scope) await run.client.postSignals(run.id, chunk as Signal[]);
-          else await run.scope.postSignals(run.id, chunk);
+          const workers = new Map<number, number>();
+          for (const signal of chunk) {
+            const source = bySeq.get(signal.seq)?.rawTrace;
+            if (source && performance.now() < this.#endDeadline)
+              workers.set(signal.seq, source.attempt.workerIndex);
+          }
+          const rawTrace: RawTraceSignalBatch | undefined = run.rawTrace && workers.size ?
+            { trace: run.rawTrace, workers, sent: new Set(), cancel: this.#rawTraceAbort.signal,
+              beforeDeadline: () => run.accepting && performance.now() < this.#endDeadline } : undefined;
+          const extension: [] | [RawTraceSignalBatch] = rawTrace ? [rawTrace] : [];
+          if (!run.scope) await run.client.postSignals(run.id, chunk as Signal[], ...extension);
+          else await run.scope.postSignals(run.id, chunk, ...extension);
           for (const signal of chunk) {
             const entry = bySeq.get(signal.seq);
+            if (entry?.rawTrace && rawTrace?.sent.has(signal.seq)) {
+              const source = entry.rawTrace;
+              const cancel = this.#rawTraceAbort.signal;
+              this.#rawTraceChain = this.#rawTraceChain.then(
+                () => this.#registerRawTrace(rawTrace.trace, signal.seq, source, cancel)).catch(() => {});
+            }
             if (entry?.capture && run.capture && run.accepting) {
               const client = run.capture.client;
               const ref = entry.capture;
@@ -581,6 +646,15 @@ export default class AgilelynxReporter implements Reporter {
         }, '上报用例信号失败', true);
       }
     }
+  }
+
+  async #registerRawTrace(client: RawTraceClient, seq: number, source: RawTraceSource, cancel: AbortSignal): Promise<void> {
+    if (!client.ready || cancel.aborted) return;
+    const { proof, attempt } = source;
+    const deadline = performance.now() + RAW_TRACE_FILE_MS;
+    const digest = await digestFailureFile(proof.path, proof.pin, 'trace', Math.min(deadline, this.#endDeadline),
+      proof.producer, proof.testTrace, cancel);
+    if (digest?.kind === 'trace') await client.register(attempt, seq, digest, Math.min(deadline, this.#endDeadline), cancel);
   }
 
   async #registerFileSources(run: RegisteredRun, client: FailureCaptureClient, ref: CaptureRef, seq: number,

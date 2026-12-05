@@ -8,7 +8,7 @@ import { applyContextLayer, installPageReplay } from './layers.js';
 import { openFallbackSession } from './fallback.js';
 import { createCounters, trackPage, type Counters } from './meta.js';
 import { restoreBaseline, trackOrigins } from './storage.js';
-import { envSpecDigest, reporterRunBinding } from './run-binding.js';
+import { envSpecDigest, rawTraceBinding, reporterRunBinding } from './run-binding.js';
 import { CAPTURE_ASSOCIATION_MS, CaptureLaunchNotSent, bindCaptureWorker, captureForClient, captureUsage,
   type CaptureLaunch, type CaptureLaunchEvidence, type FailureCaptureClient } from './failure-capture.js';
 import { CHECKPOINT_ENV, CHECKPOINT_WAIT_MS, checkpointError, checkpointForClient, readCheckpointChoice,
@@ -56,6 +56,8 @@ export interface WorkerSession {
 }
 
 const WORKER_START_AND_CLEANUP_MS = 240_000;
+const rawTraceBindings = new WeakMap<WorkerSession, NonNullable<ReturnType<typeof rawTraceBinding>>>();
+export const rawTraceForSession = (session: WorkerSession) => rawTraceBindings.get(session);
 
 /** The worker fixture also needs time for one optional freshStorage baseline GET after start. */
 export const WORKER_SETUP_TIMEOUT_MS = WORKER_START_AND_CLEANUP_MS + REQUEST_TIMEOUT_MS;
@@ -281,7 +283,8 @@ async function openAgilelynxSession(
   const associationDeadline = checkpointChoice ? checkpointDeadline : performance.now() + CAPTURE_ASSOCIATION_MS;
   const candidate = project === undefined ? undefined : await reporterRunBinding(project, client.apiVersion, associationDeadline, !!checkpointChoice);
   const binding = candidate && client.apiVersion >= 3 ? candidate : undefined;
-  const matchesSource = candidate?.appDataDir === dir && candidate.envSpecDigest === envSpecDigest(text);
+  const digest = envSpecDigest(text);
+  const matchesSource = candidate?.appDataDir === dir && candidate.envSpecDigest === digest;
   if (binding && !matchesSource) {
     throw new AgilelynxError('env_spec_invalid', 'worker 的应用目录或 Env Spec 已偏离运行登记', hintFor('env_spec_invalid'));
   }
@@ -384,6 +387,11 @@ async function openAgilelynxSession(
       },
       close,
     };
+    if (spec.version === 1 && project !== undefined) {
+      const raw = rawTraceBinding({ appDataDir: dir, envSpecDigest: digest, contextId: scope?.contextId ?? null,
+        runId: binding?.runId }, project);
+      if (raw) rawTraceBindings.set(session, raw);
+    }
     if (capture && grant && opened.captureUsage && opened.captureEvidence && workerIndex !== undefined) {
       const { captureUsage: usage, captureEvidence: proof } = opened;
       const verify = (deadline: number) => capture.confirmUsage(profile.id, proof, started.cdpEndpoint, usage, deadline);

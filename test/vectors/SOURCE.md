@@ -34,3 +34,8 @@
 
 - `m3-file-sources.vectors.json` is copied byte-for-byte from `agilelynx-app` `docs/cross-repo/m3-failure-capture/file-sources.vectors.json` at `5da129dfabb5378c74bcfd057fce6c3dc652ee12`.
 - The contract, digest and consumer evidence are tracked in the [M3 plan](../../docs/plans/2026-12-02-m3-failure-attempt.md#4--最终附件来源登记).
+
+## Independent raw Trace source v1
+
+- `raw-trace-sources.vectors.json` is copied byte-for-byte from `agilelynx-app` `docs/cross-repo/raw-trace-sources.vectors.json` at `207dd4c2d9550c3901fb2c1b7917b5a91567b7eb`.
+- Producer contract, digests and consumer checks are recorded in the [raw Trace plan](../../docs/plans/2026-12-05-raw-trace-registration.md#p1--消费-app-冻结规范).
