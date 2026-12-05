@@ -1,6 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { test, expect } from '../../../../src/index.js';
 
+if (process.env.RAW_TRACE_FIXTURE === 'file-trace') test.use({ trace: 'retain-on-failure' });
+
 test('native failure stays failed', async ({ page }, info) => {
   await page.setContent('<title>Raw trace fixture</title><p>Synthetic trace sample</p>');
   await expect(page.getByText('Synthetic trace sample')).toBeVisible();

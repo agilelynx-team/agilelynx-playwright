@@ -17,7 +17,7 @@ export default defineConfig<AgilelynxOptions>({
   reporter,
   projects: [{ name: 'native' }],
   use: {
-    trace: scenario === 'custom' ? 'off' : 'retain-on-failure',
-    agilelynx: { envSpec: process.env.AGILELYNX_ENV!, headless: true, trace: 'off' },
+    trace: scenario === 'custom' || scenario === 'file-trace' ? 'off' : 'retain-on-failure',
+    agilelynx: { envSpec: process.env.AGILELYNX_ENV!, headless: true, trace: scenario === 'file-trace' ? undefined : 'off' },
   },
 });

@@ -104,6 +104,17 @@ static int launchd_witness(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "--launchd") == 0) return launchd_witness(argc, argv);
+    if (argc == 4 && strcmp(argv[1], "--host") == 0) {
+        pid_t host = parse_pid(argv[2]);
+        char expected[PATH_MAX];
+        struct proc_bsdinfo info;
+        if (!host || !realpath(argv[3], expected)) return 2;
+        if (proc_pidinfo(host, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != sizeof(info) ||
+            info.pbi_pid != (uint32_t)host || info.pbi_uid != (uint32_t)geteuid() ||
+            !executable_matches(host, expected)) return 3;
+        printf("%llu.%06llu\n", (unsigned long long)info.pbi_start_tvsec, (unsigned long long)info.pbi_start_tvusec);
+        return 0;
+    }
     if (argc == 3 && strcmp(argv[1], "--group-empty") == 0) {
         pid_t group = parse_pid(argv[2]);
         pid_t member;

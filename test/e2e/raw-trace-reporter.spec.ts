@@ -15,7 +15,7 @@ import { startCdpBrowser, type CdpBrowser } from '../cdp-browser.js';
 import { startFakeApp, type FakeApp } from '../fake-app.js';
 
 type SignalWithWorker = Signal & { workerIndex?: number };
-type Scenario = 'retries' | 'single' | 'custom' | 'ambiguous';
+type Scenario = 'retries' | 'single' | 'custom' | 'ambiguous' | 'file-trace';
 type Probe = 'ready' | 'unsupported';
 type RecordedTrace = { signalSeq: number; body: unknown; confirmedSignal: SignalWithWorker | undefined };
 type Timeline = { event: string; time: number }[];
@@ -235,6 +235,24 @@ for (const apiVersion of [2, 3] as const) {
     }
   });
 }
+
+test('a file trace override registers its native failure ZIP even when project trace is off', async () => {
+  const run = await runFixture(2, 'file-trace');
+  expect(run.result.code, run.result.out).toBe(1);
+  expect(run.attempts).toHaveLength(1);
+  const [attempt] = run.attempts;
+  expect(attempt?.status).toBe('failed');
+  expect(attempt?.traces).toHaveLength(1);
+  const bytes = attempt!.traces[0]!;
+  expect(await runnerHeader(bytes)).toMatchObject({ origin: 'testRunner', playwrightVersion: runnerVersion });
+  expect(run.traces).toEqual([{
+    signalSeq: run.signals[0]!.seq, confirmedSignal: run.signals[0],
+    body: expect.objectContaining({ testId: attempt!.testId, project: attempt!.project, status: 'failed',
+      workerIndex: attempt!.workerIndex, producer: 'playwright-test-native', bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex') }),
+  }]);
+  expect(run.patch).toMatchObject({ status: 'failed' });
+});
 
 test('a custom path attachment named trace remains in the ordinary report and is never declared', async () => {
   const run = await runFixture(2, 'custom');

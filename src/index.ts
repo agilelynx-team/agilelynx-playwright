@@ -155,11 +155,10 @@ export const test = base.extend<AgilelynxTestFixtures, AgilelynxWorkerFixtures>(
   },
 
   _agilelynxMeta: [
-    async ({ agilelynxSession: s }, use, testInfo) => {
+    async ({ agilelynxSession: s, trace }, use, testInfo) => {
       resetCounters(s.counters);
       const fileState = failureCaptureForSession(s)?.fileState;
-      const userTrace = (testInfo.project.use as { trace?: unknown }).trace;
-      const nativeMode = typeof userTrace === 'string' ? userTrace : (userTrace as { mode?: string } | undefined)?.mode;
+      const nativeMode = typeof trace === 'string' ? trace : trace?.mode;
       const rawTrace = nativeMode && nativeMode !== 'off' ? rawTraceForSession(s) : undefined;
       if (fileState || rawTrace) try {
         watchNativeFailureFiles(testInfo, fileState ? { state: fileState, deadline: clock => liveCaptureDeadline(testInfo, clock) } : undefined,

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { constants } from 'node:fs';
-import { access, chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,8 @@ import { attempts, chromium, project, redactPlaywrightReport, sha256 as original
 import { createFixtureSite, syntheticAuthorization } from './site.mjs';
 
 const options = parseArgs({ options: Object.fromEntries(
-  ['app-bin', 'kernel', 'kernel-identity', 'witness', 'api', 'out'].map(name => [name, { type: 'string' }]),
+  ['app-bin', 'kernel', 'kernel-identity', 'witness', 'api', 'out', 'app-data-dir', 'app-pid', 'profile', 'account-kind']
+    .map(name => [name, { type: 'string' }]),
 ) }).values;
 assert(process.platform === 'darwin' && ['2', '3'].includes(options.api) && options.out, 'Use macOS and --api 2|3 --out DIR');
 for (const name of ['app-bin', 'kernel', 'kernel-identity', 'witness']) {
@@ -26,6 +27,15 @@ for (const name of ['app-bin', 'kernel', 'kernel-identity', 'witness']) {
   options[name] = await realpath(options[name]);
 }
 const api = Number(options.api);
+const external = options['app-data-dir'] !== undefined;
+const externalPid = Number(options['app-pid']);
+if (external) {
+  assert(Number.isSafeInteger(externalPid) && externalPid > 1 && options.profile &&
+    ['anonymous', 'personal'].includes(options['account-kind']), 'provide --app-pid, --profile and --account-kind for the supplied fixture');
+} else {
+  assert(!options['app-pid'] && !options.profile && !options['account-kind'], 'external fixture arguments require --app-data-dir');
+}
+const signedIn = external ? options['account-kind'] === 'personal' : api === 3;
 const local = name => fileURLToPath(new URL(name, import.meta.url));
 const require = createRequire(import.meta.url);
 const version = require('@playwright/test/package.json').version;
@@ -89,6 +99,17 @@ async function refused(port) {
   } finally { socket.destroy(); }
 }
 
+async function witnessExternal(port) {
+  const { stdout: identity } = await exec(options.witness, ['--host', String(externalPid), options['app-bin']], { env, timeout: 3000 });
+  assert.match(identity.trim(), /^\d+\.\d{6}$/);
+  if (port) {
+    const { stdout: listener } = await exec('lsof', ['-nP', '-a', '-p', String(externalPid), `-iTCP:${port}`, '-sTCP:LISTEN', '-Fp'],
+      { env, timeout: 3000 });
+    assert.equal(listener.trim(), `p${externalPid}`, 'supplied App PID did not own the discovery listener');
+  }
+  return identity.trim();
+}
+
 function allTests(suite) {
   return [...(suite.specs ?? []).flatMap(spec => spec.tests.map(test => ({ title: spec.title, id: spec.id, ...test }))),
     ...(suite.suites ?? []).flatMap(allTests)];
@@ -125,7 +146,7 @@ async function observeReport(results, rows, db, profile, scope, origins) {
   assert.deepEqual(stored.projects, [{ project, major: 152, build: 0, chromium, mode: 'agilelynx' }]);
   assert.equal(stored.signals.length, 3);
   assert.equal(stored.sources.length, 2);
-  assert.deepEqual(stored.writer, [{ signedIn: scope ? 1 : 0, workspace: scope?.workspaceId ?? null,
+  assert.deepEqual(stored.writer, [{ signedIn: signedIn ? 1 : 0, workspace: scope?.workspaceId ?? null,
     context: scope?.contextId ?? null, bootBound: 1 }]);
   assert.equal(stored.hosted, 0);
   assert(Object.values(stored.m3).every(count => count === 0));
@@ -191,42 +212,55 @@ async function observeReport(results, rows, db, profile, scope, origins) {
 
 let evidence;
 let failure;
+let externalIdentity;
 try {
-  const app = join(scratch, 'agilelynx-headless');
-  await copyFile(options['app-bin'], app);
-  await chmod(app, 0o700);
-  const appSha256 = originalSha(await readFile(app));
-  assert.equal(appSha256, originalSha(await readFile(options['app-bin'])));
+  const appSha256 = originalSha(await readFile(options['app-bin']));
   const identityTool = options['kernel-identity'];
   const identityToolSha256 = originalSha(await readFile(identityTool));
   const kernelSnapshot = { kernel: options.kernel, identityTool, env, scratch, output };
   const before = await snapshotKernel({ ...kernelSnapshot, phase: 'before' });
-  const root = join(scratch, 'host');
-  await mkdir(root, { mode: 0o700 });
-  let args = ['serve-checkpoint-fixture', '--root', root, '--kernel', options.kernel];
-  let hostEnv = env;
-  if (api === 2) {
-    unavailableCloud.listen(0, '127.0.0.1');
-    await once(unavailableCloud, 'listening');
-    cloudPort = unavailableCloud.address().port;
-    args = ['serve-fixture', '--kernel', options.kernel, '--profile', 'D3 Recording'];
-    hostEnv = { ...env, AGILELYNX_TEAM_LOCAL: '1', AGILELYNX_TEAM_FIXTURE_ROOT: root,
-      AGILELYNX_API_BASE: `http://127.0.0.1:${cloudPort}` };
+  let data;
+  if (external) {
+    data = await realpath(options['app-data-dir']);
+    assert(basename(data) === 'data' && basename(dirname(data)) === 'desktop', 'expected an isolated App fixture discovery directory');
+    const fixtureRoot = await stat(dirname(dirname(data)));
+    assert(fixtureRoot.isDirectory() && fixtureRoot.uid === process.getuid() && (fixtureRoot.mode & 0o077) === 0,
+      'expected a private fixture root owned by this user');
+    externalIdentity = await witnessExternal();
+  } else {
+    const app = join(scratch, 'agilelynx-headless');
+    await copyFile(options['app-bin'], app);
+    await chmod(app, 0o700);
+    assert.equal(originalSha(await readFile(app)), appSha256);
+    const root = join(scratch, 'host');
+    await mkdir(root, { mode: 0o700 });
+    let args = ['serve-checkpoint-fixture', '--root', root, '--kernel', options.kernel];
+    let hostEnv = env;
+    if (api === 2) {
+      unavailableCloud.listen(0, '127.0.0.1');
+      await once(unavailableCloud, 'listening');
+      cloudPort = unavailableCloud.address().port;
+      args = ['serve-fixture', '--kernel', options.kernel, '--profile', 'D3 Recording'];
+      hostEnv = { ...env, AGILELYNX_TEAM_LOCAL: '1', AGILELYNX_TEAM_FIXTURE_ROOT: root,
+        AGILELYNX_API_BASE: `http://127.0.0.1:${cloudPort}` };
+    }
+    host = launch(app, args, hostEnv);
+    data = join(root, 'desktop', 'data');
   }
-  host = launch(app, args, hostEnv);
-  const data = join(root, 'desktop', 'data');
   const client = await until(async () => {
-    assert(host.child.exitCode === null && host.child.signalCode === null, 'owned App exited before discovery');
+    if (host) assert(host.child.exitCode === null && host.child.signalCode === null, 'owned App exited before discovery');
     return AppClient.connect(data, { timeoutMs: 500 }).catch(() => undefined);
   }, 150_000, `API${api} real App did not publish discovery`);
   appPort = Number((await readFile(join(data, 'api_port'), 'utf8')).trim());
   assert(Number.isInteger(appPort) && appPort > 0 && appPort <= 65535);
+  if (external) assert.equal(await witnessExternal(appPort), externalIdentity);
   assert.equal(client.apiVersion, api);
   await assert.rejects(access(join(data, 'failure_capture_grant')), { code: 'ENOENT' });
   const scope = await client.workspace();
   assert.equal(Boolean(scope && !scope.groupId), api === 3);
   const profiles = await (scope ?? client).profiles();
-  const profile = profiles.find(({ name }) => name === (scope ? 'A5 no-cut Profile' : 'D3 Recording'));
+  const profileName = external ? options.profile : (scope ? 'A5 no-cut Profile' : 'D3 Recording');
+  const profile = profiles.find(({ name }) => name === profileName);
   assert(profile && profile.kernelMajor === 152 && !profile.running);
   const origins = await site.start();
   sitePorts = Object.values(origins).map(origin => Number(new URL(origin).port));
@@ -238,7 +272,7 @@ try {
     ...env, RAW_TRACE_REAL_APP: '1', RAW_TRACE_SITE: origins.origin, D3_RESULTS: join(scratch, 'results'),
     PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile, AGILELYNX_APP_DATA_DIR: data, AGILELYNX_ENV: spec,
     AGILELYNX_J1_TIMING: timingFile, D3_WIRE: wirePath, D3_APP_ORIGIN: `http://127.0.0.1:${appPort}`,
-    D3_KERNEL: options.kernel, D3_WITNESS: options.witness, D3_APP_PID: String(host.child.pid),
+    D3_KERNEL: options.kernel, D3_WITNESS: options.witness, D3_APP_PID: String(external ? externalPid : host.child.pid),
     NODE_OPTIONS: `--import=${new URL('observe-d3.mjs', import.meta.url).href}`,
     ...(scope ? { D3_WORKSPACE: scope.workspaceId, D3_CONTEXT: scope.contextId } : {}),
   }, true);
@@ -285,8 +319,10 @@ try {
   assert(Number.isFinite(reporterEndMs) && reporterEndMs >= 0 && reporterEndMs <= 5000);
   const stored = await observeReport(results, rows, join(data, 'agilelynx.db'), profile, scope, origins);
   assert(starts.every(row => row.run === (scope ? stored.run : undefined)));
+  if (external) assert.equal(await witnessExternal(appPort), externalIdentity, 'report host changed during the consumer run');
   const after = await snapshotKernel({ ...kernelSnapshot, phase: 'after' });
   verifyKernelSnapshots(before, after);
+  assert.equal(originalSha(await readFile(options['app-bin'])), appSha256);
   assert.equal(originalSha(await readFile(identityTool)), identityToolSha256);
   const playwrightReport = await writeEvidence(output, 'playwright.json', redactPlaywrightReport(report));
   evidence = { api, exit: exit.code, appSha256, kernelSha256: before.executable.sha256,
@@ -304,14 +340,15 @@ try {
     unavailableCloud.close(done);
     unavailableCloud.closeAllConnections();
   });
-  const ports = [appPort, cloudPort, ...sitePorts].filter(Boolean);
+  const ports = [external ? undefined : appPort, cloudPort, ...sitePorts].filter(Boolean);
   const listenersClosed = (await Promise.all(ports.map(refused))).every(Boolean);
   await rm(scratch, { recursive: true, force: true });
   await assert.rejects(access(scratch), { code: 'ENOENT' });
-  const cleanup = { hostExit, listenersClosed, checkedListeners: ports.length, scratchRemoved: true };
+  const cleanup = { ...(external ? { externalHost: 'caller-owned', externalHostVerified: Boolean(evidence) } : { hostExit }),
+    listenersClosed, checkedListeners: ports.length, scratchRemoved: true };
   await writeFile(join(output, 'cleanup.json'), JSON.stringify(cleanup, null, 2) + '\n', { mode: 0o600 });
   if (failure) throw failure;
-  assert.deepEqual(hostExit, { code: 0, signal: null });
+  if (!external) assert.deepEqual(hostExit, { code: 0, signal: null });
   assert(listenersClosed);
   await writeFile(join(output, 'evidence.json'), JSON.stringify({ ...evidence, cleanup }, null, 2) + '\n', { mode: 0o600 });
   console.log(JSON.stringify({ api, exit: evidence.exit, reporterEndMs: evidence.reporterEndMs, archives: evidence.archives,
