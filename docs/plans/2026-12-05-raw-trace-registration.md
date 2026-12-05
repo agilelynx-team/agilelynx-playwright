@@ -55,6 +55,19 @@ node test/real-app/raw-trace/run.mjs --legacy-install "$legacy" --out "$evidence
 双 worker 分组总计 P0 22/22、P1 21/22。加跑弹窗及其前置用例时，两端各 12/12 通过。另一轮分组两端均为 33/33。底层 CDP 停滞未归因，本次未定位到 P1 代码回归。兼容性验收保留全量差异。
 完整 App 验收见后续联合阶段。
 
+#### 并发弹窗与 CDP 诊断
+
+[诊断入口](../../test/spikes/cdp-stalls/run.mjs) 用固定 P0／P1 Git 归档、同一套 Playwright 1.64.1／Chromium 156.0.8078.4，保留原 11 个用例、双 worker、每组两次重复、原断言和超时。只在诊断进程记录本机 CDP 方法、命令编号、页面生命周期与自有进程退出。每组的 `report.json` 对应按 PID 保存的 JSONL，日志省略请求参数、回包正文、完整 URL 和凭据。
+
+```sh
+evidence=$(mktemp -d)
+node test/spikes/cdp-stalls/run.mjs --out "$evidence/run" --rounds 2
+```
+
+带 API 与 CDP 双层见证的结果为 P0、P1 各 44/44。八次弹窗求值均记录 `/target` 导航和 `load`，随后 `Runtime.callFunctionOn` 在 API 入口后 1–2 ms 发出，毫秒级日志记录回执为 0–1 ms，并记录到后续页面关闭。八次故意退出的测试 worker 均由新 worker 连上同一 Chromium，40 个本轮 Chromium 均退出 0。单独的合成传输对照在断连时记录待回包的 `Runtime.callFunctionOn`，载荷被省略。
+
+旧失败没有 CDP 命令记录，不能判定当时求值卡在发命令之前、等待回执期间或回执后的处理。再次失败时，可用 `media-evaluate-start`、同 socket／命令编号的 `send` 和 `receive`、`socket-close.pending` 与 `child-exit` 定位先后。并发弹窗及 CDP 超时继续未归因，原 58/66 和分组中的 P1 弹窗失败保留。诊断汇总 SHA-256 `6f9fd29967d35d7c2924535512444be9ce9447f7e507ba8718c8811939623a27`。
+
 ### D1a · 真实本地来源服务
 
 独立构建 App `64bab69a1ea8a603bd5cf0065a09396aa8dee624` 的 debug `test-util,dev-seed` 宿主。D0 规范与向量摘要同上。源码 Git 归档 SHA-256 `31ff4c262966e6660b94daabb084d6f15a92d07308bb3bef6e000953e36de4c5`。macOS arm64、Rust 1.95.0，使用锁定依赖离线构建，设置 `CARGO_PROFILE_DEV_DEBUG=0`。可执行文件 39476352 字节，SHA-256 `8a35d0dc19ac0e78c1fb9a2e0c93b363055b043c1e867a87fca512e9acaebb25`。消费端为原 P1 tarball，独立安装的 56 个文件逐字匹配。Node 22.16.0、Playwright 1.64.1、SQLite 3.54.0。
