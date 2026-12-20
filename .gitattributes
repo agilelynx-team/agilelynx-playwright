@@ -1,2 +1,5 @@
-# Cross-repository vectors are verified against the producer's exact bytes.
+# Cross-repository vectors, schemas, word lists, and exact-byte entry pointers must stay LF.
+CLAUDE.md text eol=lf
+schema/*.json text eol=lf
+scripts/banned-words.txt text eol=lf
 test/vectors/*.json text eol=lf

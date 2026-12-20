@@ -121,3 +121,8 @@ worker fixture 的外层计时由 240 秒调整为 290 秒，为一次 `freshSto
 macOS arm64、Node 22.16.0、Playwright 1.64.1 的构建、354 项单测、67 项全量 E2E 和措辞守卫通过。保留历史 CDP 失败与诊断记录。固定 Git 归档经 `npm ci --offline` 和 `npm pack --offline` 得 87,668 字节的独立 tarball，SHA-256 `51aee40194ce0425c4f5555fefe5d7be9f643fd9d2e7725887174e10168c430c`，安装的 56 个文件逐字匹配。在 Node 20.19.0、Playwright 1.64.0 验证已安装导出、两版 schema、TypeScript 类型、CLI shebang 和用法退出码 2。真实 App 和 M152 的运行见 [D3 固定 D2 包侧复验](../plans/2026-12-05-raw-trace-registration.md#固定-d2-的包侧复验)。
 
 首次远端 Windows CI 在固定存档向量摘要检查失败。用 `core.autocrlf=true` 独立检出复现同一 CRLF 摘要。Git 属性固定已分发 JSON 向量以 LF 检出，恢复生产方原字节，预期摘要与原断言沿用。Windows 检出等效回归的 14 项存档单测通过。
+
+## 2026-12-20 · `0.1.0-preview.1` 预览候选准备与 Windows CI LF 修正
+
+- **Windows CI LF 检出**：`.gitattributes` 补充 `CLAUDE.md`、`schema/*.json` 与 `scripts/banned-words.txt` 固定 `eol=lf`，修复 `windows-latest`（`core.autocrlf=true`）将 `CLAUDE.md` 检出为 CRLF 导致的入口指针字节断言失败，并保持已分发 schema 与词表跨平台字节一致。
+- **预览版标识与 `publishConfig` 门禁**：包版本切换为 `0.1.0-preview.1`（未发布预览候选，对应 npm `preview` dist-tag）。因预览期 GitHub 仓库 `agilelynx-team/agilelynx-playwright` 保持 Private，而 npm `provenance: true` 在私有仓库或本地 CLI `npm publish --tag preview` 时会被拒绝，`package.json` 的 `publishConfig` 暂保留 `{ "access": "public" }`；**翻转条件**：正式 `0.1.0` 发布日仓库转 Public 时，恢复 `"provenance": true` 并通过 GitHub Actions OIDC 发布。

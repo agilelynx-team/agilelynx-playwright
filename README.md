@@ -38,8 +38,16 @@
 
 ## 安装
 
+正式发布后：
+
 ```sh
-npm i -D @agilelynx/playwright
+npm install -D @agilelynx/playwright
+```
+
+预览期（`0.1.0` 正式发布前，安装 `preview` dist-tag）：
+
+```sh
+npm install -D @agilelynx/playwright@preview
 ```
 
 `@playwright/test` 作为 peer 依赖，需要项目里已有。
@@ -55,7 +63,7 @@ export default defineConfig<AgilelynxOptions>({
   workers: 2,
   reporter: [['list'], ['@agilelynx/playwright/reporter']],
   use: {
-    agilelynx: { envSpec: './envs/m152-qa.env.json', freshStorage: true },
+    agilelynx: { envSpec: './envs/m158-qa.env.json', freshStorage: true },
   },
 });
 ```
@@ -94,14 +102,14 @@ import { test, expect } from '@agilelynx/playwright';
 
 ## Env Spec
 
-一个 JSON 文件，描述「用哪个浏览器内核大版本、哪些 Profile、什么运行环境」。个人工作区用版本 `1`。编辑器补全用 `$schema`。下面的 Env Spec 放在 `envs/` 子目录（如 `envs/m152-qa.env.json`），所以路径是 `../node_modules/…`；`$schema` 的路径相对于 Env Spec 文件本身，文件在项目根目录时写 `./node_modules/…`，更深一层再多一个 `../`：
+一个 JSON 文件，描述「用哪个浏览器内核大版本、哪些 Profile、什么运行环境」（例如浏览器内核 M158）。个人工作区用版本 `1`。编辑器补全用 `$schema`。下面的 Env Spec 放在 `envs/` 子目录（如 `envs/m158-qa.env.json`），所以路径是 `../node_modules/…`；`$schema` 的路径相对于 Env Spec 文件本身，文件在项目根目录时写 `./node_modules/…`，更深一层再多一个 `../`：
 
 ```json
 {
   "$schema": "../node_modules/@agilelynx/playwright/schema/env-spec.schema.json",
   "version": 1,
-  "name": "m152-qa",
-  "kernelMajor": 152,
+  "name": "m158-qa",
+  "kernelMajor": 158,
   "profiles": ["qa-a", "qa-b"],
   "timezoneId": "Asia/Shanghai",
   "locale": "zh-CN",
