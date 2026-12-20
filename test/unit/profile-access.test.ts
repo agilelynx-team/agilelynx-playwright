@@ -208,4 +208,42 @@ describe('profile access snapshot and read-only doctor', () => {
     await expect(client.profileAccess()).rejects.toMatchObject({ code: 'unauthorized' });
     expect(fake.requests.filter((r) => r.path === '/profile-access')).toHaveLength(2);
   });
+
+  it('doctor displays additive concurrency, feature flags, and grace period when present', async () => {
+    fake.respond('GET', '/profile-access', 200, {
+      ...snapshot(),
+      state: 'authorized',
+      limit: { kind: 'unlimited' },
+      concurrentAutomatedUsed: 2,
+      concurrentAutomatedLimit: 10,
+      features: { checkpointAutoProtect: true, failureBundleExport: true, mcpAdvancedGuardrails: true },
+      billingStatus: 'past_due_grace',
+    });
+    const r = await doctor(false);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain('并发自动化 2/10');
+    expect(r.stdout).toContain('自动存档保护 开启');
+    expect(r.stdout).toContain('72 小时续费宽限期');
+  });
+
+  it('errorFromBody parses concurrency, feature upgrade, and team quota details', async () => {
+    const { errorFromBody } = await import('../../src/errors.js');
+    const conc = errorFromBody({ error: { code: 'concurrency_limit_reached', message: 'limit', active: 1, limit: 1 } }, 409);
+    expect(conc.code).toBe('concurrency_limit_reached');
+    expect(conc.details).toEqual({ active: 1, limit: 1 });
+    expect(conc.hint).toContain('并发');
+
+    const feat = errorFromBody({ error: { code: 'feature_requires_upgrade', message: 'upgrade', feature: 'checkpoint_auto_protect', requiredTier: 'personal' } }, 403);
+    expect(feat.code).toBe('feature_requires_upgrade');
+    expect(feat.details).toEqual({ feature: 'checkpoint_auto_protect', requiredTier: 'personal' });
+
+    const lease = errorFromBody({ error: { code: 'team_lease_quota_exceeded', message: 'leases', active_leases: 5, max_concurrent_leases: 5 } }, 409);
+    expect(lease.details).toEqual({ activeLeases: 5, maxConcurrentLeases: 5 });
+
+    const storage = errorFromBody({ error: { code: 'team_storage_quota_exceeded', message: 'storage', used_bytes: 100, reserved_bytes: 50, limit_bytes: 120 } }, 409);
+    expect(storage.details).toEqual({ usedBytes: 100, reservedBytes: 50, limitBytes: 120 });
+
+    const sub = errorFromBody({ error: { code: 'team_subscription_required', message: 'sub' } }, 402);
+    expect(sub.code).toBe('team_subscription_required');
+  });
 });

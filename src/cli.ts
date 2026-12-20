@@ -276,6 +276,19 @@ async function doctor(args: string[], io: CliIO): Promise<number> {
       const access = await scope.teamAccess();
       line(access.policyState === 'configured' && access.canRun && access.deviceEligible === true,
         `团队启动资格：策略 ${access.policyState}，组运行权限 ${access.canRun ? '有' : '无'}，设备 ${access.deviceEligible === null ? '未知' : access.deviceEligible ? '可用' : '不可用'}`);
+      const billing = await scope.teamBilling();
+      if (billing && billing.billingStatus !== 'unbilled') {
+        const q = billing.quotas;
+        const plan = billing.planCode === 'team_25' ? 'Team 25' : (billing.planCode ?? 'Team');
+        const fmtGb = (bytes: number) => {
+          const gb = bytes / (1024 ** 3);
+          return Number.isInteger(gb) ? String(gb) : gb.toFixed(1);
+        };
+        const usedGb = ((q.attachmentBytesUsed + q.attachmentBytesReserved) / (1024 ** 3)).toFixed(1);
+        const limitGb = q.attachmentBytesLimit === null ? '不限' : fmtGb(q.attachmentBytesLimit);
+        line(billing.billingStatus === 'active' || billing.billingStatus === 'active_cancel_scheduled' || billing.billingStatus === 'past_due_grace',
+          `团队配额：${plan} · 档案 ${q.profilesUsed}/${q.profilesLimit ?? '不限'} · 活跃租约 ${q.concurrentLeasesUsed}/${q.concurrentLeasesLimit ?? '不限'} · 报告附件 ${usedGb}/${limitGb} GB（不限成员）`);
+      }
     } catch (e) {
       fail('团队启动资格', e);
     }
@@ -290,7 +303,18 @@ async function doctor(args: string[], io: CliIO): Promise<number> {
       const hint = access.state === 'device_ineligible' ? hintFor('device_ineligible')
         : access.state === 'policy_pending' ? '企业档案策略待确定：请等待应用策略更新，不将未知视为不限'
         : hintFor('entitlement_unavailable');
-      line(available, `档案启动资格：${access.state}，已用 ${access.used}，预留 ${access.reserved}，上限 ${limit}，可创建 ${available ? (access.canCreate ? '是' : '否') : deviceZero ? '否' : '未知'}`,
+      const extras: string[] = [];
+      if (typeof access.concurrentAutomatedUsed === 'number' && typeof access.concurrentAutomatedLimit === 'number') {
+        extras.push(`并发自动化 ${access.concurrentAutomatedUsed}/${access.concurrentAutomatedLimit}`);
+      }
+      if (access.features && typeof access.features.checkpointAutoProtect === 'boolean') {
+        extras.push(`自动存档保护 ${access.features.checkpointAutoProtect ? '开启' : '关闭'}`);
+      }
+      if (access.billingStatus === 'past_due_grace') {
+        extras.push('72 小时续费宽限期');
+      }
+      const extraText = extras.length > 0 ? `，${extras.join(' · ')}` : '';
+      line(available, `档案启动资格：${access.state}，已用 ${access.used}，预留 ${access.reserved}，上限 ${limit}，可创建 ${available ? (access.canCreate ? '是' : '否') : deviceZero ? '否' : '未知'}${extraText}`,
         available ? undefined : hint);
       if (available && spec && profiles) {
         for (const reference of spec.profiles) {

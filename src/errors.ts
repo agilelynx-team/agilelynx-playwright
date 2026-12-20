@@ -75,6 +75,16 @@ export function hintFor(code: string, reason?: string, extra: HintExtra = {}): s
       return '无法确认档案权益：在 Agilelynx 应用中检查并刷新账号状态后重试';
     case 'entitlement_changed':
       return '档案权益已变化：刷新应用中的档案启动资格后重新运行';
+    case 'concurrency_limit_reached':
+      return '本机自动化并发实例已达套餐上限：先停止空闲实例或在 Agilelynx 应用中升级方案';
+    case 'feature_requires_upgrade':
+      return '此功能需要个人版（Personal）订阅：请在 Agilelynx 应用「账号与授权」中升级';
+    case 'team_subscription_required':
+      return '需要有效的团队订阅：请在 Agilelynx 应用中续费或联系团队所有者';
+    case 'team_lease_quota_exceeded':
+      return '团队并发活跃租约已达上限：释放闲置档案后重试';
+    case 'team_storage_quota_exceeded':
+      return '团队报告附件云空间已满（不影响档案状态同步）：清理旧附件或联系团队所有者';
     case 'baseline_missing':
       return '运行 npx agilelynx baseline save --env … --profile …';
     case 'unsupported_platform':
@@ -111,6 +121,7 @@ export function errorFromBody(body: unknown, httpStatus: number): AgilelynxError
     return new AgilelynxError('internal', `应用返回了无法解析的响应（HTTP ${httpStatus}）`, hintFor('internal'));
   }
   const num = (k: string): number | undefined => (typeof e[k] === 'number' ? (e[k] as number) : undefined);
+  const str = (k: string): string | undefined => (typeof e[k] === 'string' ? (e[k] as string) : undefined);
   const code = e['code'] as string;
   const reason = typeof e['reason'] === 'string' ? e['reason'] : undefined;
   const message = typeof e['message'] === 'string' ? e['message'] : code;
@@ -118,10 +129,28 @@ export function errorFromBody(body: unknown, httpStatus: number): AgilelynxError
   const minKernelBuild = num('minKernelBuild');
   const deviceLimit = num('deviceLimit');
   const devicesBound = num('devicesBound');
-  const details: Record<string, number> = {};
+  const details: Record<string, number | string> = {};
   if (minKernelBuild !== undefined) details['minKernelBuild'] = minKernelBuild;
   if (deviceLimit !== undefined) details['deviceLimit'] = deviceLimit;
   if (devicesBound !== undefined) details['devicesBound'] = devicesBound;
+  const active = num('active');
+  const limit = num('limit');
+  const feature = str('feature');
+  const requiredTier = str('requiredTier') ?? str('required_tier');
+  const activeLeases = num('activeLeases') ?? num('active_leases');
+  const maxConcurrentLeases = num('maxConcurrentLeases') ?? num('max_concurrent_leases');
+  const usedBytes = num('usedBytes') ?? num('used_bytes');
+  const reservedBytes = num('reservedBytes') ?? num('reserved_bytes');
+  const limitBytes = num('limitBytes') ?? num('limit_bytes');
+  if (active !== undefined) details['active'] = active;
+  if (limit !== undefined) details['limit'] = limit;
+  if (feature !== undefined) details['feature'] = feature;
+  if (requiredTier !== undefined) details['requiredTier'] = requiredTier;
+  if (activeLeases !== undefined) details['activeLeases'] = activeLeases;
+  if (maxConcurrentLeases !== undefined) details['maxConcurrentLeases'] = maxConcurrentLeases;
+  if (usedBytes !== undefined) details['usedBytes'] = usedBytes;
+  if (reservedBytes !== undefined) details['reservedBytes'] = reservedBytes;
+  if (limitBytes !== undefined) details['limitBytes'] = limitBytes;
   return new AgilelynxError(code, message, hintFor(code, reason, { retryAfter, minKernelBuild }), {
     ...(reason !== undefined ? { reason } : {}),
     ...(retryAfter !== undefined ? { retryAfter } : {}),

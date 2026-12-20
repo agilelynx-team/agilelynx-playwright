@@ -14,6 +14,12 @@ export interface ProfileAccessItem {
   occupied: boolean;
 }
 
+export interface ProfileAccessFeatures {
+  checkpointAutoProtect: boolean;
+  failureBundleExport: boolean;
+  mcpAdvancedGuardrails: boolean;
+}
+
 export interface ProfileAccessStatus {
   schemaVersion: 1;
   scope: 'device_local_library';
@@ -26,6 +32,11 @@ export interface ProfileAccessStatus {
   canCreate: boolean;
   selectedProfileIds: string[];
   profiles: ProfileAccessItem[];
+  concurrentAutomatedUsed?: number;
+  concurrentAutomatedLimit?: number;
+  features?: ProfileAccessFeatures;
+  billingStatus?: string;
+  graceUntil?: number | null;
 }
 
 const record = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);

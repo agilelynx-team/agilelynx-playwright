@@ -354,3 +354,42 @@ it('reports distinct start usages after a slot is reused and registers only appr
     approvedRootId, path: approved, signalSeq: 0, attachmentId: body.signals[0]?.attachments[0]?.attachmentId,
   }]);
 });
+
+it('doctor prints Team 25 billing quotas when /billing is exposed', async () => {
+  const vector = envSpecV2Vectors.vectors.find(({ valid }) => valid)!.value as EnvSpecV2;
+  const context = sample<{ accountContextId: string; personalWorkspaceId: string }>('signed_in');
+  const root = `/workspaces/${vector.workspaceId}`;
+  app.respond('GET', '/status', 200, sample('handshake'));
+  app.respond('GET', '/context', 200, context);
+  app.respond('GET', `${root}/groups/${vector.groupId}/profile-access`, 200, {
+    workspaceId: vector.workspaceId, groupId: vector.groupId, policyState: 'configured', canRun: true, deviceEligible: true,
+  });
+  app.respond('GET', `${root}/billing`, 200, {
+    workspaceId: vector.workspaceId,
+    planCode: 'team_25',
+    billingStatus: 'active',
+    quotas: {
+      membersLimit: null,
+      membersSoftCap: 200,
+      profilesUsed: 4,
+      profilesLimit: 25,
+      concurrentLeasesUsed: 2,
+      concurrentLeasesLimit: 5,
+      attachmentBytesUsed: 1073741824,
+      attachmentBytesReserved: 0,
+      attachmentBytesLimit: 10737418240,
+      reportRetentionSeconds: 2592000,
+    },
+  });
+  const envFile = join(app.dir, 'team.env.json');
+  writeFileSync(envFile, JSON.stringify(vector));
+  vi.stubEnv('AGILELYNX_APP_DATA_DIR', app.dir);
+  let stdout = '';
+  const code = await main(['doctor', '--env', envFile], {
+    stdin: new PassThrough(),
+    stdout: { write: (s: string) => { stdout += s; } },
+    stderr: { write: () => {} },
+  });
+  expect(code).toBe(1); // profile check skipped/fails without profiles mock; billing line still printed
+  expect(stdout).toContain('团队配额：Team 25 · 档案 4/25 · 活跃租约 2/5 · 报告附件 1.0/10 GB（不限成员）');
+});

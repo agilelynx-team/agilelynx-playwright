@@ -201,7 +201,7 @@ npx agilelynx doctor [--env <文件>]
 ```
 
 - `baseline save`：启动该 Profile（有窗口）、连接、提示在窗口里准备好登录态后按回车、采集存储并保存为该 Profile 的基线、断开并停止。`--no-wait` 不等回车，立即采集。完成后打印站点数与 cookie 数（不打印内容）。Profile 正被手工窗口占用时报 `profile_busy`。
-- 团队的 `baseline save` 使用 Profile UUID。采集后先完成本次停止与同步，再由应用按权限和预期基线修订保存。团队 `doctor` 只读核对组运行权限、团队策略与设备资格。
+- 团队的 `baseline save` 使用 Profile UUID。采集后先完成本次停止与同步，再由应用按权限和预期基线修订保存。团队 `doctor` 只读核对组运行权限、团队策略、设备资格与团队配额摘要（若应用提供 `/workspaces/{workspaceId}/billing`）。
   - localStorage 的采集范围：打开着的页面所在站点、cookie 所属站点、Env Spec 的 `baseUrl`。其他站点的 localStorage 只有在按回车时该站点有页面开着才会采集。
 - `doctor`：逐项自检并打印 ✓ / ✗：发现文件、`apiVersion`、Env Spec（给了 `--env` 时）、Profile 是否存在且内核大版本一致、档案启动资格、内核是否已安装、授权票状态。某项失败时后续依赖它的项显示「跳过」。
   - 档案启动资格来自本地 API2 增量 `GET /profile-access`（`schemaVersion:1`）：显示本库已用/预留数、上限和可创建状态；给了 `--env` 时按档案 ID 检查所列档案的新启动资格。达到创建上限不代表已选档案不能启动。
@@ -220,7 +220,7 @@ npx agilelynx doctor [--env <文件>]
 - `kernel_missing`：所需浏览器内核未安装；
 - `unsupported_platform`：当前平台没有默认应用数据目录。
 
-以下情形**从不** fallback，会原样报错：授权票问题（`ticket_unavailable`）、`profile_locked`、`device_ineligible`、`entitlement_unavailable`、`entitlement_changed`、`profile_busy`、`app_timeout`、`keychain_timeout` 以及 Profile、Env Spec 的各类错误。未知错误码也不 fallback。它们是需要你处理的状态，不该被静默绕开。
+以下情形**从不** fallback，会原样报错：授权票问题（`ticket_unavailable`）、`profile_locked`、`device_ineligible`、`entitlement_unavailable`、`entitlement_changed`、`concurrency_limit_reached`、`feature_requires_upgrade`、`team_subscription_required`、`team_lease_quota_exceeded`、`team_storage_quota_exceeded`、`profile_busy`、`app_timeout`、`keychain_timeout` 以及 Profile、Env Spec 的各类错误。未知错误码也不 fallback。它们是需要你处理的状态，不该被静默绕开。
 
 fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`browser` fixture 仍不可用，`baseUrl` 由 Playwright 原生 `baseURL` 套用。`headless` 在 `agilelynx.headless` 未设置时沿用 Playwright 的 `headless`（缺省 `true`），因此没有显示器的 CI 也能跑。
 
@@ -252,6 +252,11 @@ fallback 下没有 Profile，也没有基线：`freshStorage` 为空操作，`br
 | `device_ineligible` | 当前设备无档案启动资格，区别于本库档案选择或数量锁 | 当前设备不具备档案启动资格：在 Agilelynx 应用中检查设备与订阅状态 |
 | `entitlement_unavailable` | 当前档案权益不可确认 | 无法确认档案权益：在 Agilelynx 应用中检查并刷新账号状态后重试 |
 | `entitlement_changed` | 启动期间权益代次已变化 | 档案权益已变化：刷新应用中的档案启动资格后重新运行 |
+| `concurrency_limit_reached` | 本机自动化并发实例达到套餐上限（Free 1 / Personal 10） | 本机自动化并发实例已达套餐上限：先停止空闲实例或在 Agilelynx 应用中升级方案 |
+| `feature_requires_upgrade` | 请求了当前档位未包含的能力（如运行前自动存档保护、明文失败包导出） | 此功能需要个人版（Personal）订阅：请在 Agilelynx 应用「账号与授权」中升级 |
+| `team_subscription_required` | 团队工作区未订阅、已进入 30 天只读宽限或审核锁定 | 需要有效的团队订阅：请在 Agilelynx 应用中续费或联系团队所有者 |
+| `team_lease_quota_exceeded` | 团队工作区并发活跃租约达到上限（Team 25 默认 5） | 团队并发活跃租约已达上限：释放闲置档案后重试 |
+| `team_storage_quota_exceeded` | 报告与 Trace 附件云空间已满（Team 25 默认 10 GiB，不阻塞档案状态同步） | 团队报告附件云空间已满（不影响档案状态同步）：清理旧附件或联系团队所有者 |
 | `baseline_missing` | `freshStorage` 需要基线但 Profile 还没有 | 运行提示里给出的 `npx agilelynx baseline save --env … --profile …` |
 | `ticket_unavailable` | 授权票不可用，`reason` 说明原因（下表） | 按 `reason` |
 | `browser_unavailable` | 使用了 `browser` fixture | 在测试参数里改用 `context` 或 `page` |

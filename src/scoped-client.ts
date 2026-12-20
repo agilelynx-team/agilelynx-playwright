@@ -98,6 +98,24 @@ const claimBody = (claim: Claim): Record<'instanceId' | 'claimId', string> => ({
   instanceId: claim.instanceId, claimId: claim.claimId,
 });
 
+export interface TeamBillingStatus {
+  workspaceId: string;
+  planCode: string | null;
+  billingStatus: string;
+  quotas: {
+    membersLimit: number | null;
+    membersSoftCap: number;
+    profilesUsed: number;
+    profilesLimit: number | null;
+    concurrentLeasesUsed: number;
+    concurrentLeasesLimit: number | null;
+    attachmentBytesUsed: number;
+    attachmentBytesReserved: number;
+    attachmentBytesLimit: number | null;
+    reportRetentionSeconds: number;
+  };
+}
+
 export class ScopedClient {
   readonly #prefix: string;
 
@@ -154,6 +172,34 @@ export class ScopedClient {
         !['configured', 'unconfigured'].includes(access.policyState) || typeof access.canRun !== 'boolean' ||
         (access.deviceEligible !== null && typeof access.deviceEligible !== 'boolean')) throw invalidResponse();
     return access;
+  }
+
+  async teamBilling(): Promise<TeamBillingStatus | undefined> {
+    try {
+      const data = await this.request<TeamBillingStatus>('GET', `/workspaces/${encodeURIComponent(this.workspaceId)}/billing`);
+      const q = data?.quotas;
+      const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+      const isOptNum = (v: unknown) => v === null || isNum(v);
+      if (
+        !data
+        || data.workspaceId !== this.workspaceId
+        || typeof data.billingStatus !== 'string'
+        || !q
+        || typeof q !== 'object'
+        || !isNum(q.profilesUsed)
+        || !isOptNum(q.profilesLimit)
+        || !isNum(q.concurrentLeasesUsed)
+        || !isOptNum(q.concurrentLeasesLimit)
+        || !isNum(q.attachmentBytesUsed)
+        || !isNum(q.attachmentBytesReserved)
+        || !isOptNum(q.attachmentBytesLimit)
+      ) {
+        return undefined;
+      }
+      return data;
+    } catch {
+      return undefined;
+    }
   }
 
   async start(id: string, body: StartBody, binding?: RunBinding,
