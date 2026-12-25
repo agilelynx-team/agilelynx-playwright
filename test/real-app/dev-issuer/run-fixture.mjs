@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline';
 import { AgilelynxError, AppClient } from '@agilelynx/playwright';
 import { startIssuerRelay } from './loopback-relay.mjs';
 import { observeIssuerState, verifyIssuerTraffic } from './observation.mjs';
+import { resolveDevIssuerSeedPath } from './seed-path.mjs';
 
 const phases = new Set(['online', 'online-held', 'cached', 'renewal', 'backoff']);
 const config = fileURLToPath(new URL('./acceptance.config.ts', import.meta.url));
@@ -256,10 +257,10 @@ async function main(options) {
   const ttl = Number(options.ttl);
   assert(Number.isInteger(ttl) && ttl >= 30 && ttl <= 300, 'use an issuer TTL fitting real browser startup');
   assert(process.platform === 'darwin' && ['disconnect', 'unavailable'].includes(options.mode), 'expected a macOS fixture mode');
-  const providedSeed = process.env.AGILELYNX_DEV_ISSUER_SEED_FILE;
+  const providedSeed = resolveDevIssuerSeedPath();
   assert(providedSeed && isAbsolute(providedSeed), 'issuer requires an absolute matching dev seed path');
   const env = { ...process.env, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' };
-  for (const key of ['AGILELYNX_DEV_ISSUER_SEED_FILE', 'AGILELYNX_ENV', 'AGILELYNX_APP_DATA_DIR',
+  for (const key of ['AGILELYNX_DEV_ISSUER_SEED_FILE', 'POLYCHROME_TICKET_KEY_FILE', 'AGILELYNX_ENV', 'AGILELYNX_APP_DATA_DIR',
     'AGILELYNX_API_BASE', 'AGILELYNX_TEAM_FIXTURE_ROOT', 'AGILELYNX_TEAM_LOCAL', 'NODE_OPTIONS', 'DEBUG', 'PWDEBUG']) delete env[key];
   const probe = execFileSync(options.kernel, ['--polychrome-probe'], { encoding: 'utf8', timeout: 10000 });
   for (const field of ['brand=agilelynx', 'chrome-major=152', 'kernel-build=0', 'issuer-tier=dev', 'ticket-key-generation=0']) {
