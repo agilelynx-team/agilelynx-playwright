@@ -44,12 +44,6 @@
 npm install -D @agilelynx/playwright
 ```
 
-预览期（`0.1.0` 正式发布前，安装 `preview` dist-tag）：
-
-```sh
-npm install -D @agilelynx/playwright@preview
-```
-
 `@playwright/test` 作为 peer 依赖，需要项目里已有。
 
 ## 配置

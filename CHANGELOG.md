@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0-preview.1 - 2026-12-20（未发布预览候选）
+## 0.1.0 - 2026-12-26（未发布候选）
 
-首个预览候选版本（供 `preview` dist-tag 验证；正式 `0.1.0` 发布与包仓转公开按协同发布条件推进）。
+版本元数据已对齐 Agilelynx `0.1.0`；尚未发布至 npm，包仓转公开按协同发布条件推进。
 
 - `test` / `expect` 与 `@playwright/test` 的全部导出：`context` / `page` fixture 连到 Agilelynx 应用启动的 Profile（持久档案，按 `parallelIndex` 分配）。
 - Env Spec v1：JSON 文件与 `env-spec.schema.json`；`agilelynx.envSpec` 与环境变量 `AGILELYNX_ENV`。
