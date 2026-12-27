@@ -38,8 +38,6 @@
 
 ## 安装
 
-正式发布后：
-
 ```sh
 npm install -D @agilelynx/playwright
 ```

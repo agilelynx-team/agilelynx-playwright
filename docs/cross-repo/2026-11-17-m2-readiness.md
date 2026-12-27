@@ -122,7 +122,7 @@ macOS arm64、Node 22.16.0、Playwright 1.64.1 的构建、354 项单测、67 �
 
 首次远端 Windows CI 在固定存档向量摘要检查失败。用 `core.autocrlf=true` 独立检出复现同一 CRLF 摘要。Git 属性固定已分发 JSON 向量以 LF 检出，恢复生产方原字节，预期摘要与原断言沿用。Windows 检出等效回归的 14 项存档单测通过。
 
-## 2026-12-26 · 取消 `0.1.0-preview.1` 并对齐正式 `0.1.0` 版本（含 2026-12-20 Windows CI LF 修正）
+## 2026-12-27 · `@agilelynx/playwright@0.1.0` 公开发布与仓库转公开（承接 2026-12-26 对齐与 2026-12-20 LF 修正）
 
 - **Windows CI LF 检出（2026-12-20）**：`.gitattributes` 补充 `CLAUDE.md`、`schema/*.json` 与 `scripts/banned-words.txt` 固定 `eol=lf`，修复 `windows-latest`（`core.autocrlf=true`）将 `CLAUDE.md` 检出为 CRLF 导致的入口指针字节断言失败，并保持已分发 schema 与词表跨平台字节一致。
-- **正式版本标识与 `publishConfig` 门禁（2026-12-26）**：owner 取消 `0.1.0-preview.1` 公开预览，包版本同步升为 `0.1.0`（本轮暂不发 npm、仓库保持 Private）。因 GitHub 仓库 `agilelynx-team/agilelynx-playwright` 暂保持 Private，而 npm `provenance: true` 在私有仓库或本地 CLI 发布时会被拒绝，`package.json` 的 `publishConfig` 暂保留 `{ "access": "public" }`；**翻转条件**：仓库转 Public 且启用 npm OIDC 发布时，恢复 `"provenance": true`。
+- **正式发布与 `publishConfig`（2026-12-27）**：owner 取消 `0.1.0-preview.1`（2026-12-26）并批准将 `agilelynx-team/agilelynx-playwright` 转为 **Public**、向官方源 `https://registry.npmjs.org/` 发布 `@agilelynx/playwright@0.1.0`。`package.json` 的 `publishConfig` 固定 `"access": "public"` 与 `"registry": "https://registry.npmjs.org/"`（防止误发镜像）；`"provenance": true` 待后续接入 GitHub Actions OIDC 发布工作流时再开启。
